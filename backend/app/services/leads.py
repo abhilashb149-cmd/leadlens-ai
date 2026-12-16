@@ -226,6 +226,7 @@ def notify(db: Session, user_id: int, lead_id: int | None, kind: str, message: s
     if db.scalar(select(Notification.id).where(Notification.dedupe_key == dedupe_key)):
         return
     db.add(Notification(user_id=user_id, lead_id=lead_id, kind=kind, message=message, dedupe_key=dedupe_key))
+    db.flush()  # session has autoflush off; make the dedupe key visible to the next check
 
 
 def record_contact_attempt(db: Session, lead: Lead, *, actor: User | None, channel: str, outcome: str,

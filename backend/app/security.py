@@ -1,6 +1,7 @@
 """Authentication (bcrypt + JWT) and server-side authorisation helpers."""
 from __future__ import annotations
 
+import os
 from datetime import timedelta
 
 import bcrypt
@@ -21,7 +22,7 @@ MIN_PASSWORD_LEN = 10
 def hash_password(pw: str) -> str:
     if len(pw) < MIN_PASSWORD_LEN:
         raise ValueError(f"Password must be at least {MIN_PASSWORD_LEN} characters")
-    return bcrypt.hashpw(pw.encode()[:72], bcrypt.gensalt(rounds=12)).decode()
+    return bcrypt.hashpw(pw.encode()[:72], bcrypt.gensalt(rounds=int(os.getenv("LEADLENS_BCRYPT_ROUNDS", "12")))).decode()
 
 
 def verify_password(pw: str, hashed: str) -> bool:
