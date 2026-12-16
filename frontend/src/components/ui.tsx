@@ -1,5 +1,5 @@
 import { ReactNode, useEffect, useState } from "react";
-import { ApiError } from "../api";
+import { ApiError, DEMO } from "../api";
 
 export function useAsync<T>(fn: () => Promise<T>, deps: unknown[] = []) {
   const [data, setData] = useState<T | null>(null);
@@ -51,7 +51,7 @@ export function useAction() {
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   async function run(fn: () => Promise<unknown>, okText = "Saved") {
     setBusy(true); setMsg(null);
-    try { await fn(); setMsg({ ok: true, text: okText }); return true; }
+    try { await fn(); setMsg({ ok: true, text: DEMO ? `${okText} (demo: kept in this browser tab only, not saved)` : okText }); return true; }
     catch (e) { setMsg({ ok: false, text: e instanceof ApiError ? e.message : String(e) }); return false; }
     finally { setBusy(false); }
   }
@@ -70,4 +70,17 @@ export function List({ items, empty = "None recorded" }: { items?: ReactNode[] |
 
 export function Json({ v }: { v: unknown }) {
   return <pre className="json">{JSON.stringify(v, null, 2)}</pre>;
+}
+
+export function InlineAsk({ label, fields, onSubmit }: { label: string; fields: { key: string; label: string; type?: string; value?: string }[]; onSubmit: (v: Record<string, string>) => void }) {
+  const [open, setOpen] = useState(false);
+  const [v, setV] = useState<Record<string, string>>(Object.fromEntries(fields.map((f) => [f.key, f.value || ""])));
+  if (!open) return <button className="link" style={{ color: "#3b5bdb" }} onClick={() => setOpen(true)}> {label}</button>;
+  return (
+    <span className="row" style={{ display: "inline-flex", marginLeft: 6 }}>
+      {fields.map((f) => <input key={f.key} aria-label={f.label} placeholder={f.label} type={f.type || "text"} style={{ width: 160 }} value={v[f.key]} onChange={(e) => setV({ ...v, [f.key]: e.target.value })} />)}
+      <button className="secondary" onClick={() => { onSubmit(v); setOpen(false); }}>Save</button>
+      <button className="secondary" onClick={() => setOpen(false)}>Cancel</button>
+    </span>
+  );
 }

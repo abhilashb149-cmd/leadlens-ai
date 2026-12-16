@@ -9,3 +9,4 @@ dist/
 backend/data/
 .pytest_cache/
 *.db
+frontend/dist-demo/

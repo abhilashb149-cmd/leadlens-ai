@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useParams } from "react-router-dom";
 import { api, fmt, fmtDate, STAGES, stageLabel } from "../api";
-import { Badge, Card, Err, Json, KV, List, Loading, Status, useAction, useAsync } from "../components/ui";
+import { Badge, Card, Err, InlineAsk, Json, KV, List, Loading, Status, useAction, useAsync } from "../components/ui";
 import { useUser } from "../App";
 
 const TABS = ["Overview", "Intelligence", "Call Prep", "Timeline", "Conversations", "Follow-ups", "Commercials", "Evidence"];
@@ -433,7 +433,7 @@ function FollowUpsTab({ id }: { id: number }) {
         <Card title="2. Internal follow-up tasks">
           <List items={d?.tasks.map((x: any) => <span>{x.title} — due {fmt(x.due_at)} {x.postpone_count > 0 && <Badge tone="warn">postponed ×{x.postpone_count}</Badge>} <Badge>{x.status}</Badge>
             {x.status === "open" && <button className="link" style={{ color: "#3b5bdb" }} onClick={() => a.run(() => api(`/tasks/${x.id}/complete`, { method: "POST" }), "Task closed — now record the actual action").then(done)}> mark complete</button>}
-            {x.status === "open" && <button className="link" style={{ color: "#3b5bdb" }} onClick={() => { const nd = prompt("New due date (YYYY-MM-DD)"); const rs = nd && prompt("Reason for postponement"); if (nd && rs) a.run(() => api(`/tasks/${x.id}/postpone`, { body: { new_due_at: iso(nd), reason: rs } })).then(done); }}> postpone</button>}</span>)} />
+            {x.status === "open" && <InlineAsk label="postpone" fields={[{ key: "d", label: "New due date", type: "date" }, { key: "r", label: "Reason" }]} onSubmit={(v) => v.d && v.r && a.run(() => api(`/tasks/${x.id}/postpone`, { body: { new_due_at: iso(v.d), reason: v.r } })).then(done)} />}</span>)} />
           <div className="form"><div><label>Task</label><input value={t.title} onChange={(e) => setT({ ...t, title: e.target.value })} /></div>
             <div><label>Due</label><input type="datetime-local" value={t.due_at} onChange={(e) => setT({ ...t, due_at: e.target.value })} /></div></div>
           <p><button disabled={!t.title || !t.due_at} onClick={() => a.run(() => api(`/leads/${id}/tasks`, { body: { ...t, due_at: iso(t.due_at) } })).then(done)}>Add task</button></p>

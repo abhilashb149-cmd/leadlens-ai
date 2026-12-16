@@ -1,5 +1,8 @@
 // Thin API client. The token lives in sessionStorage (cleared when the tab closes). No secrets in the frontend.
 const KEY = "leadlens_token";
+export const DEMO = import.meta.env.VITE_DEMO === "1";
+// Demo code (snapshot + in-browser import) is loaded only in the demo build.
+export const demo = () => import("./demo/mockApi");
 
 export type User = { id: number; email: string; full_name: string; role: "admin" | "ism"; is_active: boolean;
   sf_user_name: string | null; last_login_at: string | null };
@@ -10,10 +13,19 @@ export class ApiError extends Error {
   constructor(status: number, message: string, details?: unknown) { super(message); this.status = status; this.details = details; }
 }
 
-export const getToken = () => sessionStorage.getItem(KEY);
-export const setToken = (t: string | null) => (t ? sessionStorage.setItem(KEY, t) : sessionStorage.removeItem(KEY));
+let memToken: string | null = null;
+export const getToken = () => { try { return DEMO ? memToken : sessionStorage.getItem(KEY); } catch { return memToken; } };
+export const setToken = (t: string | null) => {
+  memToken = t;
+  try { if (!DEMO) (t ? sessionStorage.setItem(KEY, t) : sessionStorage.removeItem(KEY)); } catch { /* storage unavailable */ }
+};
 
 export async function api<T = any>(path: string, opts: { method?: string; body?: unknown; form?: FormData } = {}): Promise<T> {
+  if (DEMO) {
+    const { demoApi, DemoError } = await demo();
+    try { return await demoApi(path, opts.method || (opts.body !== undefined || opts.form ? "POST" : "GET"), opts.body, opts.form); }
+    catch (e: any) { throw new ApiError(e instanceof DemoError ? e.status : 400, e.message); }
+  }
   const headers: Record<string, string> = {};
   const t = getToken();
   if (t) headers.Authorization = `Bearer ${t}`;
@@ -33,6 +45,7 @@ export async function api<T = any>(path: string, opts: { method?: string; body?:
 }
 
 export async function download(path: string, filename: string) {
+  if (DEMO) { const text = (await demo()).demoDownloadText(path); window.dispatchEvent(new CustomEvent("demo-text", { detail: { title: filename, text } })); return; }
   const res = await fetch(`/api${path}`, { headers: { Authorization: `Bearer ${getToken()}` } });
   if (!res.ok) throw new ApiError(res.status, "Download failed");
   const url = URL.createObjectURL(await res.blob());

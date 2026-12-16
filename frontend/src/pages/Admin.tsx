@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { api, fmt } from "../api";
-import { Badge, Card, Err, Json, useAction, useAsync } from "../components/ui";
+import { Badge, Card, Err, InlineAsk, Json, useAction, useAsync } from "../components/ui";
 
 export function Users() {
   const r = useAsync(() => api("/users"));
@@ -21,8 +21,8 @@ export function Users() {
           <td><Badge tone={u.is_active ? "ok" : "bad"}>{u.is_active ? "active" : "inactive"}</Badge></td>
           <td className="row">{u.role === "ism" && <>
             <button className="secondary" onClick={() => a.run(() => api(`/users/${u.id}`, { method: "PATCH", body: { is_active: !u.is_active } })).then(r.reload)}>{u.is_active ? "Deactivate" : "Activate"}</button>
-            <button className="secondary" onClick={() => { const n = prompt("Salesforce owner name", u.sf_user_name || ""); if (n !== null) a.run(() => api(`/users/${u.id}`, { method: "PATCH", body: { sf_user_name: n || null } })).then(r.reload); }}>SF name</button>
-            <button className="secondary" onClick={() => { const p = prompt("New password (min 10 chars)"); if (p) a.run(() => api(`/users/${u.id}`, { method: "PATCH", body: { password: p } }), "Password reset"); }}>Reset password</button></>}</td></tr>)}</tbody></table></div>
+            <InlineAsk label="SF name" fields={[{ key: "n", label: "Salesforce owner name", value: u.sf_user_name || "" }]} onSubmit={(v) => a.run(() => api(`/users/${u.id}`, { method: "PATCH", body: { sf_user_name: v.n || null } })).then(r.reload)} />
+            <InlineAsk label="Reset password" fields={[{ key: "p", label: "New password (10+ chars)", type: "password" }]} onSubmit={(v) => v.p && a.run(() => api(`/users/${u.id}`, { method: "PATCH", body: { password: v.p } }), "Password reset")} /></>}</td></tr>)}</tbody></table></div>
     </>
   );
 }

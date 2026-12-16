@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useState } from "react";
 import { Navigate, NavLink, Route, Routes, useNavigate } from "react-router-dom";
-import { api, getToken, setToken, User } from "./api";
+import { api, DEMO, demo, getToken, setToken, User } from "./api";
 import Login from "./pages/Login";
 import Dashboard from "./pages/Dashboard";
 import Leads from "./pages/Leads";
@@ -23,6 +23,14 @@ export default function App() {
     api<User>("/auth/me").then(setUser).catch(() => setToken(null)).finally(() => setReady(true));
   }, []);
   const logout = () => { setToken(null); setUser(null); nav("/login"); };
+  const [snapAt, setSnapAt] = useState("");
+  useEffect(() => { if (DEMO) demo().then((m) => setSnapAt(m.SNAPSHOT_AT)); }, []);
+  const [modal, setModal] = useState<{ title: string; text: string } | null>(null);
+  useEffect(() => {
+    const h = (e: Event) => setModal((e as CustomEvent).detail);
+    window.addEventListener("demo-text", h);
+    return () => window.removeEventListener("demo-text", h);
+  }, []);
   if (!ready) return <div className="center muted">Loading…</div>;
   if (!user) return <Routes><Route path="*" element={<Login onLogin={(u) => { setUser(u); nav("/"); }} />} /></Routes>;
   const admin = user.role === "admin";
@@ -54,6 +62,10 @@ export default function App() {
           </div>
         </aside>
         <main className="main">
+          {DEMO && <div className="alert warn small">Demo mode: synthetic sample data from a snapshot taken {snapAt && new Date(snapAt).toLocaleString()} (times are frozen at that moment). Changes stay in this browser tab only. Uploads in the Data Control Centre are parsed and validated in your browser; nothing is sent anywhere.</div>}
+          {modal && <div className="modalbg" onClick={() => setModal(null)}><div className="card modal" onClick={(e) => e.stopPropagation()}>
+            <header><h3>{modal.title}</h3><div className="row"><button className="secondary" onClick={() => navigator.clipboard?.writeText(modal.text).catch(() => {})}>Copy</button><button onClick={() => setModal(null)}>Close</button></div></header>
+            <pre className="json" style={{ maxHeight: "60vh", whiteSpace: "pre-wrap" }}>{modal.text}</pre></div></div>}
           <Routes>
             <Route path="/" element={<Dashboard />} />
             <Route path="/leads" element={<Leads />} />

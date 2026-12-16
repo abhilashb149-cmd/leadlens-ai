@@ -43,3 +43,6 @@ cd backend && pytest -q                                   # SQLite (fast)
 LEADLENS_DATABASE_URL=postgresql+psycopg://...test pytest -q   # PostgreSQL
 python ../e2e/smoke_test.py                               # browser smoke test (needs running app + seed-demo + Chrome)
 ```
+
+## Hosted demo (no server)
+`npm run build:demo` (in `frontend/`) builds a single self-contained HTML file in `frontend/dist-demo/` that runs entirely in the browser: a snapshot of the real backend's responses for synthetic demo data (`demo/build_snapshot.py`) plus in-browser CSV/XLSX parsing and validation for the Data Control Centre. Rebuild the snapshot with `cd backend && python ../demo/build_snapshot.py`. The production build never includes demo code or data.
