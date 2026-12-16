@@ -49,7 +49,9 @@ FIELDS: dict[str, list[str]] = {
     "chat_transcript": ["conversation", "chattranscript", "livechattranscript", "chat"],
     # activity (Task) columns of a combined Lead + Activity report; no Task ID is exported
     "activity_subject": ["subject", "activitysubject", "tasksubject"],
-    "activity_modified_at": ["lastmodifieddatetime2", "activitylastmodifieddate", "tasklastmodifieddate"],
+    "activity_modified_at": ["lastmodifieddatetime2", "activitylastmodifieddate", "tasklastmodifieddate",
+                             "lastmodifieddate"],
+    "recording_url": ["recordingurl", "recordinglink"],
     "utm_source": ["utmsource"],
     "conversation_name": ["conversationname", "callname", "callid", "interactionname", "activityid",
                           "taskid"],
@@ -81,7 +83,7 @@ STAGE_SYNONYMS = {
     "onhold": Stage.OH, "oh": Stage.OH, "hold": Stage.OH, "inactive": Stage.INACTIVE, "dormant": Stage.INACTIVE,
     "notinterested": Stage.NOT_INTERESTED, "ni": Stage.NOT_INTERESTED, "closedlost": Stage.NOT_INTERESTED,
     "converted": Stage.CONVERTED, "enrolled": Stage.CONVERTED, "closedwon": Stage.CONVERTED, "won": Stage.CONVERTED,
-    "reactivated": Stage.REACTIVATED, "aireactivated": Stage.AI_REACTIVATED,
+    "duplicate": Stage.INACTIVE, "junklead": Stage.INACTIVE, "junk": Stage.INACTIVE, "reactivated": Stage.REACTIVATED, "aireactivated": Stage.AI_REACTIVATED,
 }
 CONNECTED_WORDS = re.compile(r"connect|answered|spoke|interested|call ?back|follow ?up|discussed|completed", re.I)
 NOT_CONNECTED_WORDS = re.compile(r"no ?answer|not ?answered|unanswered|busy|voicemail|switched ?off|unreachable|"
@@ -337,6 +339,9 @@ def normalise_row(raw: dict, mapping: dict, cfg: dict, batch_report_ts: datetime
         if not vals["conversation_channel"]:
             vals["conversation_channel"] = "call" if re.search(r"call|rnr|\bnr\b|dnp|\bvm\b|\bnc\b", subj, re.I) else "other"
     vals["activity_subject"] = subj or None
+    if vals["conversation_name"] and not vals["call_datetime"] and vals["activity_modified_at"]:
+        vals["call_datetime"] = vals["activity_modified_at"]  # report has no call time column: use the record's date
+        flags.append("call_time_from_modified_date")
     has_conv = bool(vals["conversation_name"] or vals["sf_record"] or vals["call_datetime"])
     if has_conv and OPEN_ACTIVITY.match(get("activity_status")):
         flags.append("scheduled_activity")  # an open task is a planned follow-up, never a past call attempt

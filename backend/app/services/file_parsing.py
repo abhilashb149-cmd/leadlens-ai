@@ -101,6 +101,8 @@ def parse_table_meta(data: bytes, kind: str) -> tuple[list[str], list[dict], lis
         cells = [str(c).strip() for c in r if str(c).strip()]
         if len(cells) == 1 and FOOTER_RE.search(cells[0]):
             continue  # Salesforce report footer ("Copyright (c) 2000-... salesforce.com", "Confidential ...")
+        if sum(1 for i, c in enumerate(r) if i < len(headers) and headers[i] and str(c).strip() == rows[0][i]) >= 3:
+            continue  # header repeated inside the data (multi-block exports)
         if len(cells) <= 3 and TOTAL_RE.match(cells[0]):
             continue  # "Total" / "Grand Total" / "Subtotal" rows of a formatted report
         out.append({headers[i]: (str(r[i]).strip() if i < len(r) and r[i] is not None else "")

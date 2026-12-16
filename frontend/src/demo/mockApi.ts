@@ -125,7 +125,7 @@ const FIELDS: Record<string, string[]> = {
   last_modified_at: ["lastmodifieddatetime", "lastmodifieddate", "lastmodified", "lastmodifiedat"],
   years_of_experience: ["yearsofexperience", "experience", "workexperience", "totalexperience", "experienceyears", "totalyearsofworkexperience"], utm_source: ["utmsource"], course_category: ["primarycategoryofinterest", "categoryofinterest", "coursecategory"],
   next_activity_date: ["nextactivitydate"], lead_record_url: ["recordurl", "leadurl"], chat_transcript: ["conversation", "chattranscript"],
-  activity_subject: ["subject", "activitysubject"], activity_modified_at: ["lastmodifieddatetime2"],
+  activity_subject: ["subject", "activitysubject"], activity_modified_at: ["lastmodifieddatetime2", "lastmodifieddate"], recording_url: ["recordingurl", "recordinglink"],
   transcript_text: ["text", "linetext", "utterance"], transcript_speaker: ["speaker", "participant"], transcript_time: ["timestamp", "linetime"],
   conversation_name: ["conversationname", "callname", "callid", "interactionname", "activityid", "taskid"],
   conversation_url: ["conversationurl", "url", "callurl", "conversationlink", "link", "conversationid", "conversationrecordid"],
@@ -139,7 +139,7 @@ const FIELDS: Record<string, string[]> = {
 };
 const RECOMMENDED = ["learner_name", "phone", "country", "assigned_ism", "stage", "course"];
 const STAGES: Record<string, string> = { new: "NEW", open: "NEW", attemptingcontact: "ATC", atc: "ATC", attempting: "ATC", contacting: "ATC", inconversation: "IC", ic: "IC",
-  working: "IC", onhold: "OH", oh: "OH", hold: "OH", inactive: "INACTIVE", dormant: "INACTIVE", notinterested: "NOT_INTERESTED", ni: "NOT_INTERESTED",
+  working: "IC", duplicate: "INACTIVE", junklead: "INACTIVE", junk: "INACTIVE", onhold: "OH", oh: "OH", hold: "OH", inactive: "INACTIVE", dormant: "INACTIVE", notinterested: "NOT_INTERESTED", ni: "NOT_INTERESTED",
   closedlost: "NOT_INTERESTED", converted: "CONVERTED", enrolled: "CONVERTED", closedwon: "CONVERTED", won: "CONVERTED", reactivated: "REACTIVATED", aireactivated: "AI_REACTIVATED" };
 const norm = (h: string) => h.toLowerCase().replace(/[^a-z0-9]/g, "");
 const ISO_RE = /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}:\d{2}(?::\d{2})?))?$/;
