@@ -46,3 +46,10 @@ def test_api_tool(client, asha):
                     json={"url": "https://simplilearn.lightning.force.com/lightning/r/a1Te200000SUoDlEAL/view"})
     assert r.status_code == 200 and "does not grant" in r.json()["note"]
     assert client.post("/api/tools/normalise-url", headers=asha, json={"url": "https://x.com/a"}).status_code == 422
+
+
+def test_future_adapters_are_inactive():
+    from app.services.transcript_adapters import NotApproved, retrieve
+    for n in ("salesforce_api", "dialer_api", "browser"):
+        with pytest.raises(NotApproved):
+            retrieve(n, "a1Te200000SUoDlEAL")

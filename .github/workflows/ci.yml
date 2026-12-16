@@ -1,0 +1,33 @@
+name: CI
+on: [push, pull_request]
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env: { POSTGRES_USER: leadlens, POSTGRES_PASSWORD: leadlens, POSTGRES_DB: leadlens_test }
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 5s --health-retries 10
+    defaults: { run: { working-directory: backend } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.13" }
+      - run: pip install -r requirements-dev.txt
+      - name: Tests on SQLite
+        run: pytest -q
+      - name: Migrations up/down/up and drift check on PostgreSQL
+        env: { LEADLENS_DATABASE_URL: "postgresql+psycopg://leadlens:leadlens@localhost:5432/leadlens_test" }
+        run: alembic upgrade head && alembic downgrade base && alembic upgrade head && alembic check && alembic downgrade base
+      - name: Tests on PostgreSQL
+        env: { LEADLENS_DATABASE_URL: "postgresql+psycopg://leadlens:leadlens@localhost:5432/leadlens_test" }
+        run: pytest -q
+  frontend:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: frontend } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci && npm run build

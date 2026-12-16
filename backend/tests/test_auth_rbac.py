@@ -60,3 +60,31 @@ def test_ism_cannot_edit_admin_fields(client, admin, asha):
 def test_structured_errors(client, admin):
     r = client.post("/api/leads", headers=admin, json={})
     assert r.status_code == 422 and r.json()["error"]["message"] == "Validation failed"
+
+
+def test_cross_ism_object_access_denied(client, admin, asha, ben):
+    lid = client.post("/api/leads", headers=admin, json={"name": "L", "owner_id": uid(client, asha)}).json()["id"]
+    cid = client.post(f"/api/leads/{lid}/conversations", headers=asha, json={"connected": True}).json()["id"]
+    tid = client.post(f"/api/leads/{lid}/tasks", headers=asha, json={"title": "t", "due_at": "2030-01-01T00:00:00Z"}).json()["id"]
+    fid = client.post(f"/api/leads/{lid}/facts", headers=asha, json={"fact_type": "goal", "value": "x"}).json()["id"]
+    assert client.post(f"/api/conversations/{cid}/transcript", headers=ben, json={"content": "x"}).status_code == 404
+    assert client.post(f"/api/tasks/{tid}/complete", headers=ben).status_code == 404
+    assert client.patch(f"/api/facts/{fid}", headers=ben, json={"status": "resolved"}).status_code == 404
+    assert client.get(f"/api/leads/{lid}/quotes", headers=ben).status_code == 404
+    assert client.get(f"/api/leads/{lid}/call-prep", headers=ben).status_code == 404
+    # ben cannot attach asha's conversation as evidence on his own lead
+    lid2 = client.post("/api/leads", headers=admin, json={"name": "M", "owner_id": uid(client, ben)}).json()["id"]
+    r = client.post(f"/api/leads/{lid2}/actions", headers=ben, json={"action_type": "call", "occurred_at": "2026-01-01T00:00:00Z",
+                                                                    "evidence_conversation_id": cid})
+    assert r.status_code == 422
+    assert client.get("/api/revenue-at-risk", headers=ben).json()["leads_at_risk"] == 0
+
+
+def test_secrets_never_exposed(client, admin):
+    r = client.get("/api/users", headers=admin).json()
+    assert all("password_hash" not in u for u in r)
+    client.put("/api/admin/config", headers=admin, json={"values": {"new_tat_minutes": 25}})
+    login = client.post("/api/auth/login", json={"email": "admin@ll.test", "password": "Password123!"}).json()
+    assert "password_hash" not in login["user"]
+    r = client.get("/api/health")
+    assert r.headers["x-frame-options"] == "DENY" and r.headers["x-content-type-options"] == "nosniff"

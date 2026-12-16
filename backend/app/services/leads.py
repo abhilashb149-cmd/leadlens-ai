@@ -199,7 +199,7 @@ def assign_lead(db: Session, lead: Lead, to_user: User | None, *, actor: User | 
     if to_user and lead.owner_id == to_user.id:
         return None
     when = occurred_at or utcnow()
-    handover = build_handover(db, lead) if lead.id else {}
+    handover = build_handover(db, lead) if lead.id and lead.owner_id else {}  # nothing to hand over on first assignment
     a = LeadAssignment(lead_id=lead.id, from_user_id=lead.owner_id, to_user_id=to_user.id if to_user else None,
                        assigned_at=when, assigned_by_id=actor.id if actor else None, reason=reason,
                        handover=handover, source=source, batch_id=batch_id)

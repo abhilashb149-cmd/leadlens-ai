@@ -135,7 +135,13 @@ def protection_checks(ev: dict, cfg: dict, now: datetime) -> list[dict]:
     checks: list[dict] = []
 
     def add(code, status, msg, evidence=None, requires_approval=False):
-        checks.append({"code": code, "status": status, "message": msg, "evidence": evidence or [],
+        seen, uniq = set(), []
+        for e in evidence or []:
+            k = e.get("quote") if isinstance(e, dict) else e
+            if k not in seen:
+                seen.add(k)
+                uniq.append(e)
+        checks.append({"code": code, "status": status, "message": msg, "evidence": uniq,
                        "requires_approval": requires_approval})
 
     # identity
