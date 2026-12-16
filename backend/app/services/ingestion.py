@@ -29,8 +29,9 @@ FIELDS: dict[str, list[str]] = {
     "country": ["country", "countryname"],
     "cluster": ["cluster", "region", "team", "pod"],
     "assigned_ism": ["assignedism", "ism", "owner", "leadowner", "ownername", "assignedto", "ownerfullname"],
-    "stage": ["stage", "status", "leadstatus", "leadstage", "bucket"],
-    "assigned_at": ["assignedat", "assignmentdate", "assigneddate", "assignmentdatetime", "assignedon"],
+    "stage": ["leadstatus", "stage", "leadstage", "bucket"],  # bare "Status" = activity status
+    "assigned_at": ["assignedat", "assignmentdate", "assigneddate", "assignmentdatetime", "assignedon",
+                    "leadownerassigneddate", "ownerassigneddate", "leadassigneddate"],
     "course": ["course", "courseinterest", "program", "product", "coursename", "primarycourseinterested",
                "courseinterested", "primarycourse"],
     "sku": ["sku", "productcode", "coursesku"],
@@ -41,10 +42,14 @@ FIELDS: dict[str, list[str]] = {
     "years_of_experience": ["yearsofexperience", "experience", "workexperience", "totalexperience",
                             "experienceyears"],
     "utm_source": ["utmsource"],
-    "conversation_name": ["conversationname", "callname", "conversation", "callid", "interactionname"],
-    "conversation_url": ["conversationurl", "url", "recordurl", "callurl", "conversationlink", "link"],
-    "conversation_channel": ["conversationchannel", "interactiontype", "activitytype", "medium"],
-    "call_datetime": ["calldatetime", "calldate", "calltime", "callstarttime", "activitydate", "conversationdate"],
+    "conversation_name": ["conversationname", "callname", "conversation", "callid", "interactionname", "activityid",
+                          "taskid"],
+    "conversation_url": ["conversationurl", "url", "recordurl", "callurl", "conversationlink", "link", "conversationid",
+                         "conversationrecordid"],
+    "conversation_channel": ["conversationchannel", "interactiontype", "activitytype", "medium", "tasktype", "type"],
+    "call_datetime": ["calldatetime", "calldate", "calltime", "callstarttime", "activitydate", "conversationdate",
+                      "duedate"],
+    "activity_status": ["activitystatus", "taskstatus", "status"],
     "call_duration": ["callduration", "duration", "durationseconds", "talktime", "calldurationinseconds"],
     "call_outcome": ["calloutcome", "outcome", "disposition", "callresult", "callstatus"],
     "transcript": ["transcript", "calltranscript", "conversationtranscript"],
@@ -76,6 +81,15 @@ TEXT_DATE_RE = re.compile(r"^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})")
 DATE_FIELDS = ("assigned_at", "enquiry_date", "last_activity_at", "last_modified_at", "call_datetime",
                "report_generated_at")
 MIN_PHONE_DIGITS = 6
+
+
+def person_name(v: str) -> str:
+    """Salesforce exports names as "Last, First"; show them as "First Last"."""
+    parts = [p.strip() for p in v.split(",")]
+    return f"{parts[1]} {parts[0]}" if len(parts) == 2 and all(parts) else v
+
+
+OPEN_ACTIVITY = re.compile(r"^(open|not ?started|planned|scheduled|in ?progress|deferred|waiting.*)$", re.I)
 
 
 def clean_text(v: str) -> str:
@@ -223,6 +237,8 @@ def normalise_row(raw: dict, mapping: dict, cfg: dict, batch_report_ts: datetime
     for f in ("learner_name", "course"):
         if vals[f]:
             vals[f] = clean_text(vals[f])[:255] or None
+    if vals["learner_name"]:
+        vals["learner_name"] = person_name(vals["learner_name"])
     vals["utm_source"] = get("utm_source")[:500] or None
     yoe = get("years_of_experience")
     vals["years_of_experience"] = repair_experience(yoe)[:60] if yoe else None
@@ -266,6 +282,9 @@ def normalise_row(raw: dict, mapping: dict, cfg: dict, batch_report_ts: datetime
     vals["transcript"] = get("transcript") or None
     vals["summary"] = get("summary") or None
     has_conv = bool(vals["conversation_name"] or vals["sf_record"] or vals["call_datetime"])
+    if has_conv and OPEN_ACTIVITY.match(get("activity_status")):
+        flags.append("scheduled_activity")  # an open task is a planned follow-up, never a past call attempt
+        has_conv = False
     vals["has_conversation"] = has_conv
     if has_conv and not vals["transcript"]:
         flags.append("missing_transcript")
@@ -360,6 +379,7 @@ def process_batch(db: Session, batch: ImportBatch, mapping: dict, cfg: dict, act
                 nm = r["normalized"].get("assigned_ism") or ""
                 unmatched[nm] = unmatched.get(nm, 0) + 1
         summary = {"rows": len(rows), "outcomes": counts, "flags": flag_counts,
+                   "unmapped_columns": [h for h in batch.headers if h and h not in mapping.values()],
                    "unmatched_isms": dict(sorted(unmatched.items(), key=lambda kv: -kv[1])),
                    "date_columns_corrected": [mapping[f] for f in swapped],
                    "leads_created": counts.get("created", 0),

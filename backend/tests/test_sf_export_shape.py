@@ -80,17 +80,17 @@ def test_export_without_lead_id_maps_and_imports(client, admin):
     assert c["summary"]["outcomes"] == {"created": 3, "invalid": 1}
     items = client.get("/api/leads", headers=admin, params={"q": "Testlast"}).json()["items"]
     by = {i["name"]: i for i in items}
-    a = client.get(f"/api/leads/{by['Testlast, Alpha']['id']}", headers=admin).json()
+    a = client.get(f"/api/leads/{by['Alpha Testlast']['id']}", headers=admin).json()
     a = a.get("lead", a)
     assert a["course_interest"] == "PMP® Certification"
     assert a["enquiry_date"].startswith("2026-12-02T") or a["enquiry_date"].startswith("2026-12-03")  # IST->UTC
     assert a["last_activity_at"].startswith(("2026-12-03", "2026-12-04"))
     assert a["learner_profile"]["years_of_experience"] == "5-8" and a["learner_profile"]["utm_source"] == "google"
     assert a["sf_lead_id"] is None and a["stage"] == "ATC" and a["phone"] == "919800000001"
-    bt = client.get(f"/api/leads/{by['Testlast, Beta']['id']}", headers=admin).json()
+    bt = client.get(f"/api/leads/{by['Beta Testlast']['id']}", headers=admin).json()
     bt = bt.get("lead", bt)
     assert bt["phone"] is None and bt["last_activity_at"] is None and bt["stage"] == "OH"
-    assert by["Testlast, Gamma"]["stage"] == "IC"
+    assert by["Gamma Testlast"]["stage"] == "IC"
 
 
 def test_reimport_matches_by_contact_and_is_idempotent(client, admin):
@@ -111,3 +111,42 @@ def test_unmapped_identity_rejected(client, admin):
     m = {k: v for k, v in b["column_mapping"].items() if k not in ("email", "phone")}
     r = client.post(f"/api/imports/{b['id']}/preview", headers=admin, json={"mapping": m})
     assert r.status_code == 422 and "Email or Phone" in r.text
+
+
+def _xlsx(headers, rows):
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.append(headers)
+    for r in rows:
+        ws.append(r)
+    b = io.BytesIO()
+    wb.save(b)
+    return b.getvalue()
+
+
+def test_recommended_daily_reports(client, admin):
+    """The two reports described in the daily-report guide map automatically."""
+    lh = ["Lead ID", "Name", "Email", "Phone", "Country", "Lead Status", "Lead Owner", "Primary Course Interested",
+          "Created Date", "Lead Owner Assigned Date", "Last Activity", "Last Modified Date"]
+    b = up(client, admin, _xlsx(lh, [["00Q000000000001", "Kumar, Ravi", "ravi@example.test", "919800000009", "India",
+                                      "New", "Asha R", "PMP", "15/12/2026", "15/12/2026 10:00 am", "",
+                                      "15/12/2026 10:05 am"]]))
+    m = b["column_mapping"]
+    assert m["lead_id"] == "Lead ID" and m["assigned_at"] == "Lead Owner Assigned Date" and m["stage"] == "Lead Status"
+    assert run(client, admin, b)["summary"]["outcomes"] == {"created": 1}
+    ch = ["Lead ID", "Activity ID", "Due Date", "Status", "Type", "Call Duration", "Call Result", "Comments",
+          "Lead Owner"]
+    b2 = up(client, admin, _xlsx(ch, [
+        ["00Q000000000001", "00T000000000001", "15/12/2026", "Completed", "Call", "312", "Connected",
+         "Asked about EMI options", "Asha R"],
+        ["00Q000000000001", "00T000000000002", "20/12/2099", "Open", "Call", "", "", "Call back after salary", "Asha R"],
+    ]))
+    m2 = b2["column_mapping"]
+    assert m2["conversation_name"] == "Activity ID" and m2["call_datetime"] == "Due Date"
+    assert m2["activity_status"] == "Status" and m2["conversation_channel"] == "Type" and "stage" not in m2
+    s = run(client, admin, b2)["summary"]
+    assert s["conversations_added"] == 1 and s["flags"]["scheduled_activity"] == 1 and s["unmapped_columns"] == []
+    lead = client.get("/api/leads", headers=admin, params={"q": "ravi"}).json()["items"][0]
+    assert lead["name"] == "Ravi Kumar"
+    convs = client.get(f"/api/leads/{lead['id']}/conversations", headers=admin).json()
+    assert len(convs) == 1 and convs[0]["conversation_name"] == "00T000000000001"
