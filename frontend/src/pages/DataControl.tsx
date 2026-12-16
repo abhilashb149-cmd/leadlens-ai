@@ -41,7 +41,7 @@ export default function DataControl() {
           </div>
           <details><summary className="small">Sample rows</summary><div className="tablewrap"><table><thead><tr>{batch.headers.map((h: string) => <th key={h}>{h}</th>)}</tr></thead>
             <tbody>{batch.sample_rows?.map((r: any, i: number) => <tr key={i}>{batch.headers.map((h: string) => <td key={h} className="small">{String(r[h] ?? "").slice(0, 60)}</td>)}</tr>)}</tbody></table></div></details>
-          <p className="row"><button disabled={a.busy || !mapping.lead_id} onClick={() => a.run(async () => setPreview(await api(`/imports/${batch.id}/preview`, { body: body() })), "Preview ready — nothing saved yet")}>Preview & validate</button></p>
+          <p className="row"><button disabled={a.busy || !(mapping.lead_id || mapping.email || mapping.phone)} onClick={() => a.run(async () => setPreview(await api(`/imports/${batch.id}/preview`, { body: body() })), "Preview ready — nothing saved yet")}>Preview & validate</button></p>
         </Card>
         {preview && <Card title="3. Validation preview"><Summary s={preview.summary} />
           <div className="tablewrap"><table><thead><tr><th>Row</th><th>Outcome</th><th>Flags</th><th>Messages</th></tr></thead>
@@ -73,5 +73,7 @@ function Summary({ s }: { s: any }) {
   return <div className="row" style={{ marginBottom: 10 }}>
     <span>{s.rows} rows:</span>{Object.entries(s.outcomes).map(([k, v]) => <span key={k}><Outcome o={k} /> {String(v)}</span>)}
     {Object.keys(s.flags || {}).length > 0 && <span className="small muted">Flags: {Object.entries(s.flags).map(([k, v]) => `${k.replace(/_/g, " ")} ${v}`).join(" · ")}</span>}
+    {s.date_columns_corrected?.length > 0 && <div className="alert info" style={{ width: "100%" }}>Excel had swapped day and month in: {s.date_columns_corrected.join(", ")}. Corrected to DD/MM automatically.</div>}
+    {Object.keys(s.unmatched_isms || {}).length > 0 && <div className="alert warn" style={{ width: "100%" }}>Lead owners with no LeadLens ISM account (ownership not set): {Object.entries(s.unmatched_isms).map(([k, v]) => `${k || "(blank)"} (${v})`).join(", ")}. Create these ISMs in Admin → Users with their Salesforce name, then re-import.</div>}
   </div>;
 }

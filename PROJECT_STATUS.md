@@ -4,7 +4,7 @@ _Last updated: 2026-12-16 · Version 1.0.0 (first complete build)_
 
 ## How to resume
 1. Read this file, then only the files for the task at hand (module map in `docs/ARCHITECTURE.md`).
-2. Backend: `cd backend && pytest -q` (55 tests, ~12 s). Frontend: `cd frontend && npm run build`.
+2. Backend: `cd backend && pytest -q` (58 tests, ~12 s). Frontend: `cd frontend && npm run build`.
 3. Browser smoke test: run API + `npm run dev`, `python -m app.cli seed-demo`, then `python e2e/smoke_test.py`.
 
 ## Stack decision (deviation from spec noted)
@@ -13,8 +13,8 @@ FastAPI + PostgreSQL + Alembic as specified. Frontend is **React + TypeScript bu
 ## Test status
 | Suite | Result |
 |---|---|
-| Backend pytest on SQLite | 55 passed |
-| Backend pytest on PostgreSQL 16 | 55 passed |
+| Backend pytest on SQLite | 58 passed |
+| Backend pytest on PostgreSQL 16 | 58 passed |
 | Alembic upgrade → downgrade → upgrade + `alembic check` (PG) | passed |
 | Frontend `tsc` + `vite build` | passed |
 | Browser E2E smoke (Chrome): admin + ISM flows, import via UI, ISM isolation, no console errors | passed |
@@ -52,7 +52,8 @@ FastAPI + PostgreSQL + Alembic as specified. Frontend is **React + TypeScript bu
 
 ## Known limitations / pending (honest list)
 - 🟡 **Fact extraction is rule-based** (keyword/pattern with verbatim quotes, labelled "machine-extracted"). Good for English transcripts with `Agent:/Learner:` speaker labels; needs tuning on real transcripts. ISMs can resolve or reject facts.
-- 🟡 **Not yet tested on a real Salesforce export.** Column synonyms, stage labels, date format (DMY) and timezone (Asia/Kolkata) are configurable; confirm with a sample file.
+- ✅ **Validated against a real Salesforce 'Leads' report shape (2026-12-16)** — file not committed; tests use a synthetic fixture (`tests/test_sf_export_shape.py`). Handled: no Lead ID column (identity by email, else phone; same phone + different email → conflict, never merged), `Primary Course Interested`, `Last Modified Date/Time` as row version, HTML in course labels, Excel day/month swaps in mixed date columns (auto-corrected and reported), experience ranges turned into dates (repaired into `learner_profile`), `0.0`/short phones, future Last Activity (flagged, ignored), Salesforce footer row, unmatched owners listed in the preview.
+- 🟡 Sample export has no Lead ID, conversation/call/transcript, assigned-at or report-time columns: conversation intelligence, TAT and Revenue Protection evidence need those columns (or the approved SF API) to be useful.
 - 🟡 Email/WhatsApp engagement is analysed only when present in reports (`conversation_channel` column) or logged manually.
 - 🟡 Notifications are in-app only (email/SMS would need an external service → approval).
 - 🟡 Login lockout is per API process (fine for one instance; use DB/Redis if scaled out).

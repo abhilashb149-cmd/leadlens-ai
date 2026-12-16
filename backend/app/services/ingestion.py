@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import html
 import os
 import re
 import stat
@@ -30,11 +31,16 @@ FIELDS: dict[str, list[str]] = {
     "assigned_ism": ["assignedism", "ism", "owner", "leadowner", "ownername", "assignedto", "ownerfullname"],
     "stage": ["stage", "status", "leadstatus", "leadstage", "bucket"],
     "assigned_at": ["assignedat", "assignmentdate", "assigneddate", "assignmentdatetime", "assignedon"],
-    "course": ["course", "courseinterest", "program", "product", "coursename"],
+    "course": ["course", "courseinterest", "program", "product", "coursename", "primarycourseinterested",
+               "courseinterested", "primarycourse"],
     "sku": ["sku", "productcode", "coursesku"],
     "enquiry_date": ["enquirydate", "inquirydate", "createddate", "leadcreateddate", "enquirydatetime"],
     "lead_source": ["leadsource", "source", "channel"],
-    "last_activity_at": ["lastactivity", "lastactivitydate", "lastactivityat", "lastmodifieddate"],
+    "last_activity_at": ["lastactivity", "lastactivitydate", "lastactivityat"],
+    "last_modified_at": ["lastmodifieddatetime", "lastmodifieddate", "lastmodified", "lastmodifiedat"],
+    "years_of_experience": ["yearsofexperience", "experience", "workexperience", "totalexperience",
+                            "experienceyears"],
+    "utm_source": ["utmsource"],
     "conversation_name": ["conversationname", "callname", "conversation", "callid", "interactionname"],
     "conversation_url": ["conversationurl", "url", "recordurl", "callurl", "conversationlink", "link"],
     "conversation_channel": ["conversationchannel", "interactiontype", "activitytype", "medium"],
@@ -46,7 +52,8 @@ FIELDS: dict[str, list[str]] = {
     "enrolment_status": ["enrolmentstatus", "enrollmentstatus", "enrolled", "paymentstatus"],
     "report_generated_at": ["reportgeneratedat", "reportdate", "reportgenerated", "generatedat", "asof", "reporttimestamp"],
 }
-REQUIRED = ("lead_id",)
+REQUIRED = ("lead_id",)  # or, when the export has no Lead ID column, email/phone (see IDENTITY_FIELDS)
+IDENTITY_FIELDS = ("lead_id", "email", "phone")
 RECOMMENDED = ("learner_name", "phone", "country", "assigned_ism", "stage", "course")
 LEAD_LEVEL = ("learner_name", "email", "phone", "country", "cluster", "assigned_ism", "stage", "course", "sku",
               "enquiry_date", "lead_source", "enrolment_status", "assigned_at")
@@ -63,6 +70,58 @@ NOT_CONNECTED_WORDS = re.compile(r"no ?answer|not ?answered|unanswered|busy|voic
                                  r"invalid|wrong|not ?reachable|rnr|ringing|missed|failed|dnc", re.I)
 LEAD_ID_RE = re.compile(r"^[A-Za-z0-9_\-]{3,64}$")
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+TAG_RE = re.compile(r"<[^>]{0,200}>")
+ISO_DT_RE = re.compile(r"^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}:\d{2}(?::\d{2})?))?$")
+TEXT_DATE_RE = re.compile(r"^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})")
+DATE_FIELDS = ("assigned_at", "enquiry_date", "last_activity_at", "last_modified_at", "call_datetime",
+               "report_generated_at")
+MIN_PHONE_DIGITS = 6
+
+
+def clean_text(v: str) -> str:
+    """Strip HTML tags/entities that Salesforce reports keep in picklist labels (e.g. PMP<sup>&reg;</sup>)."""
+    return re.sub(r"\s+", " ", html.unescape(TAG_RE.sub("", v or ""))).strip()
+
+
+def detect_swapped_date_columns(rows: list[dict], mapping: dict, cfg: dict) -> list[str]:
+    """Excel silently turns DMY text such as 05/12/2026 into the date 12 May when the workbook locale is MDY,
+    while values it cannot convert (16/12/2026) stay as text. When one column mixes real dates (all with
+    day <= 12) and DMY text with a day > 12, the real dates have month and day swapped."""
+    if cfg.get("date_order", "DMY") != "DMY":
+        return []
+    out = []
+    for f in DATE_FIELDS:
+        col = mapping.get(f)
+        if not col:
+            continue
+        iso_days, text_dmy = [], 0
+        for r in rows:
+            val = (r.get(col) or "").strip()
+            m = ISO_DT_RE.match(val)
+            if m:
+                iso_days.append(int(m.group(3)))
+                continue
+            t = TEXT_DATE_RE.match(val)
+            if t and int(t.group(1)) > 12:
+                text_dmy += 1
+        if iso_days and text_dmy and max(iso_days) <= 12:
+            out.append(f)
+    return out
+
+
+def unswap_iso(v: str) -> str:
+    m = ISO_DT_RE.match(v.strip())
+    if not m:
+        return v
+    return f"{m.group(1)}-{m.group(3)}-{m.group(2)}" + (f"T{m.group(4)}" if m.group(4) else "")
+
+
+def repair_experience(v: str) -> str:
+    """Excel turns ranges like 5-8 or 12-15 into dates (2026-05-08); turn them back into the range."""
+    m = ISO_DT_RE.match(v.strip())
+    if m and (m.group(4) or "00:00") in ("00:00", "00:00:00"):
+        return f"{int(m.group(2))}-{int(m.group(3))}"
+    return v
 
 
 def norm_header(h: str) -> str:
@@ -142,7 +201,8 @@ def classify_outcome(outcome: str | None, duration: int | None, cfg: dict) -> tu
     return None, bool(duration and duration >= int(cfg["connected_min_seconds"]))
 
 
-def normalise_row(raw: dict, mapping: dict, cfg: dict, batch_report_ts: datetime | None) -> dict:
+def normalise_row(raw: dict, mapping: dict, cfg: dict, batch_report_ts: datetime | None,
+                  swapped: tuple | list = ()) -> dict:
     """Return {"values":..., "errors": [...], "flags": [...]} without touching the database."""
     get = lambda f: (raw.get(mapping[f], "") if f in mapping and mapping[f] else "").strip()  # noqa: E731
     vals: dict = {}
@@ -150,13 +210,22 @@ def normalise_row(raw: dict, mapping: dict, cfg: dict, batch_report_ts: datetime
     flags: list[str] = []
     lid = get("lead_id")
     if not lid:
-        errors.append("Missing Lead ID")
+        if mapping.get("lead_id"):
+            errors.append("Missing Lead ID")
+        else:
+            flags.append("no_lead_id")
     elif not LEAD_ID_RE.match(lid):
         errors.append("Lead ID has invalid characters")
     vals["lead_id"] = lid
     for f in ("learner_name", "phone", "country", "cluster", "assigned_ism", "course", "sku", "lead_source",
               "enrolment_status", "conversation_name", "call_outcome", "conversation_channel"):
         vals[f] = get(f)[:255] or None
+    for f in ("learner_name", "course"):
+        if vals[f]:
+            vals[f] = clean_text(vals[f])[:255] or None
+    vals["utm_source"] = get("utm_source")[:500] or None
+    yoe = get("years_of_experience")
+    vals["years_of_experience"] = repair_experience(yoe)[:60] if yoe else None
     em = get("email")
     if em and not EMAIL_RE.match(em):
         flags.append("invalid_email")
@@ -164,9 +233,13 @@ def normalise_row(raw: dict, mapping: dict, cfg: dict, batch_report_ts: datetime
     vals["email"] = em.lower() or None
     if vals["phone"]:
         vals["phone"] = re.sub(r"[^\d+]", "", vals["phone"]) or None
-    for f in ("assigned_at", "enquiry_date", "last_activity_at", "call_datetime", "report_generated_at"):
+        if vals["phone"] and len(re.sub(r"\D", "", vals["phone"])) < MIN_PHONE_DIGITS:
+            flags.append("invalid_phone")
+            vals["phone"] = None
+    for f in DATE_FIELDS:
         try:
-            vals[f] = parse_dt(get(f), cfg)
+            raw_v = get(f)
+            vals[f] = parse_dt(unswap_iso(raw_v) if f in swapped else raw_v, cfg)
         except ValueError as e:
             vals[f] = None
             flags.append(f"invalid_{f}")
@@ -200,7 +273,11 @@ def normalise_row(raw: dict, mapping: dict, cfg: dict, batch_report_ts: datetime
     if missing:
         flags.append("incomplete")
         vals["missing_fields"] = missing
-    vals["report_ts"] = vals["report_generated_at"] or batch_report_ts
+    if vals["last_activity_at"] and vals["last_activity_at"] > datetime.now(timezone.utc):
+        flags.append("future_last_activity")  # likely a scheduled task; never treated as a past touch
+        vals["last_activity_at"] = None
+    # row version: explicit report time, else the record's own Last Modified, else the batch time
+    vals["report_ts"] = vals["report_generated_at"] or vals["last_modified_at"] or batch_report_ts
     if vals["report_ts"] is None:
         flags.append("no_report_timestamp")
     return {"values": vals, "errors": errors, "flags": flags}
@@ -258,9 +335,10 @@ def process_batch(db: Session, batch: ImportBatch, mapping: dict, cfg: dict, act
     bad_cols = [c for c in mapping.values() if c and c not in batch.headers]
     if bad_cols:
         raise ValueError(f"Mapped columns not in file: {bad_cols}")
-    if "lead_id" not in mapping or not mapping["lead_id"]:
-        raise ValueError("Lead ID column must be mapped")
+    if not any(mapping.get(f) for f in IDENTITY_FIELDS):
+        raise ValueError("Map a Lead ID column, or at least Email or Phone to identify leads")
     rows = load_rows(batch)
+    swapped = detect_swapped_date_columns(rows, mapping, cfg)
     sp = db.begin_nested()
     results = []
     counts: dict[str, int] = {}
@@ -271,12 +349,19 @@ def process_batch(db: Session, batch: ImportBatch, mapping: dict, cfg: dict, act
     try:
         for idx, raw in enumerate(rows, start=2):  # row 1 is the header
             res = _process_row(db, batch, idx, raw, mapping, cfg, actor, report_generated_at,
-                               seen_conv, seen_lead_vals, ism_cache)
+                               seen_conv, seen_lead_vals, ism_cache, swapped)
             counts[res["outcome"]] = counts.get(res["outcome"], 0) + 1
             for f in res["flags"]:
                 flag_counts[f] = flag_counts.get(f, 0) + 1
             results.append(res)
+        unmatched: dict[str, int] = {}
+        for r in results:
+            if "unmatched_ism" in r["flags"]:
+                nm = r["normalized"].get("assigned_ism") or ""
+                unmatched[nm] = unmatched.get(nm, 0) + 1
         summary = {"rows": len(rows), "outcomes": counts, "flags": flag_counts,
+                   "unmatched_isms": dict(sorted(unmatched.items(), key=lambda kv: -kv[1])),
+                   "date_columns_corrected": [mapping[f] for f in swapped],
                    "leads_created": counts.get("created", 0),
                    "conversations_added": sum(1 for r in results if r.get("conversation_created"))}
         if dry_run:
@@ -303,25 +388,31 @@ def _jsonable(v):
     return v.isoformat() if isinstance(v, datetime) else v
 
 
-def _process_row(db, batch, idx, raw, mapping, cfg, actor, batch_ts, seen_conv, seen_lead_vals, ism_cache):
-    n = normalise_row(raw, mapping, cfg, batch_ts)
+def _process_row(db, batch, idx, raw, mapping, cfg, actor, batch_ts, seen_conv, seen_lead_vals, ism_cache,
+                 swapped=()):
+    n = normalise_row(raw, mapping, cfg, batch_ts, swapped)
     v, flags, msgs = n["values"], list(n["flags"]), list(n["errors"])
     out = {"row": idx, "raw": raw, "normalized": {k: _jsonable(x) for k, x in v.items()}, "flags": flags,
            "messages": msgs}
-    if n["errors"] and not v["lead_id"] or any(m.startswith("Lead ID") for m in n["errors"]):
+    if any(m.startswith(("Lead ID", "Missing Lead ID")) for m in n["errors"]):
         out["outcome"] = "invalid"
+        return out
+    if not (v["lead_id"] or v["email"] or v["phone"]):
+        out["outcome"] = "invalid"
+        msgs.append("Row has no Lead ID, valid email or phone to identify the lead")
         return out
     if "invalid_report_generated_at" in flags:
         out["outcome"] = "invalid"
         return out
-    lid = v["lead_id"]
+    lid = v["lead_id"] or None
+    ident = lid or (f"email:{v['email']}" if v["email"] else f"phone:{v['phone']}")
     report_ts = v["report_ts"] or batch.uploaded_at
 
     # --- duplicate / conflict detection within this file ---
     conv_key = (v["sf_record"]["record_key"] if v["sf_record"] else None) or v["conversation_name"]
     lead_sig = {f: _jsonable(v.get(f)) for f in LEAD_LEVEL if v.get(f) is not None}
-    if lid in seen_lead_vals:
-        prev = seen_lead_vals[lid]
+    if ident in seen_lead_vals:
+        prev = seen_lead_vals[ident]
         diffs = [f for f in lead_sig if f in prev and prev[f] != lead_sig[f]]
         if not conv_key and not diffs:
             out["outcome"] = "duplicate"
@@ -332,14 +423,14 @@ def _process_row(db, batch, idx, raw, mapping, cfg, actor, batch_ts, seen_conv, 
             msgs.append(f"Conflicting values within file for: {', '.join(diffs)}; first row kept")
             lead_sig = {}  # do not apply conflicting lead-level values
     else:
-        seen_lead_vals[lid] = lead_sig
+        seen_lead_vals[ident] = lead_sig
     if conv_key and conv_key in seen_conv:
         out["outcome"] = "duplicate"
         msgs.append("Duplicate conversation row in the same file")
         return out
 
     # --- lead matching by stable ID, then duplicate-profile protection ---
-    lead = db.scalar(select(Lead).where(Lead.sf_lead_id == lid))
+    lead = db.scalar(select(Lead).where(Lead.sf_lead_id == lid)) if lid else None
     created = False
     if lead is None:
         ors = []
@@ -347,17 +438,26 @@ def _process_row(db, batch, idx, raw, mapping, cfg, actor, batch_ts, seen_conv, 
             ors.append(Lead.email == v["email"])
         if v["phone"]:
             ors.append(Lead.phone == v["phone"])
-        twin = db.scalar(select(Lead).where(or_(*ors))) if ors else None
-        if twin is not None and twin.sf_lead_id and twin.sf_lead_id != lid:
+        twin = db.scalar(select(Lead).where(or_(*ors)).order_by(Lead.id)) if ors else None
+        if twin is not None and lid and twin.sf_lead_id and twin.sf_lead_id != lid:
             out["outcome"] = "conflict"
             flags.append("possible_duplicate_profile")
             msgs.append(f"Email/phone already belongs to lead {twin.sf_lead_id}; not created (Admin review)")
             out["lead_id"] = twin.id
             return out
+        if twin is not None and not lid and v["email"] and twin.email and twin.email != v["email"]:
+            out["outcome"] = "conflict"  # same phone, different email, no Lead ID: never merge two people
+            flags.append("possible_duplicate_profile")
+            msgs.append("Phone already belongs to another lead with a different email; not merged (Admin review)")
+            out["lead_id"] = twin.id
+            return out
         if twin is not None:
             lead = twin
-            lead.sf_lead_id = lid
-            msgs.append("Linked to existing profile by email/phone")
+            if lid:
+                lead.sf_lead_id = lid
+                msgs.append("Linked to existing profile by email/phone")
+            else:
+                flags.append("matched_by_contact")
         else:
             if not v["learner_name"]:
                 out["outcome"] = "invalid"
@@ -400,6 +500,18 @@ def _process_row(db, batch, idx, raw, mapping, cfg, actor, batch_ts, seen_conv, 
         else:
             changed = lead_svc.apply_field_changes(db, lead, changes, source="import", batch_id=batch.id,
                                                    occurred_at=report_ts)
+        prof_new = {k: v[k] for k in ("years_of_experience", "utm_source") if v.get(k)}
+        prof = dict(lead.learner_profile or {})
+        prof_changed = [k for k, x in prof_new.items() if prof.get(k) != x]
+        if prof_changed:
+            for k in prof_changed:
+                if not created:
+                    db.add(lead_svc.LeadFieldHistory(lead_id=lead.id, field=f"profile.{k}", old_value=prof.get(k),
+                                                     new_value=prof_new[k], source="import", batch_id=batch.id))
+                prof[k] = prof_new[k]
+            lead.learner_profile = prof
+            if not created:
+                changed.extend(f"profile.{k}" for k in prof_changed)
         if "assigned_ism" in lead_sig:
             ism = _find_ism(db, v["assigned_ism"], ism_cache)
             if ism is None:
@@ -441,7 +553,7 @@ def _process_row(db, batch, idx, raw, mapping, cfg, actor, batch_ts, seen_conv, 
     # --- provenance snapshot (idempotent) ---
     rh = sha(sorted((k, str(x)) for k, x in raw.items()))
     if not db.scalar(select(SourceRecord.id).where(SourceRecord.lead_id == lead.id, SourceRecord.record_hash == rh)):
-        db.add(SourceRecord(lead_id=lead.id, batch_id=batch.id, external_id=lid, record_hash=rh,
+        db.add(SourceRecord(lead_id=lead.id, batch_id=batch.id, external_id=(lid or ident)[:64], record_hash=rh,
                             report_generated_at=report_ts, data=raw))
     if created:
         out["outcome"] = "created"
