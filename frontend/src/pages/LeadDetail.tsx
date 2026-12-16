@@ -393,7 +393,7 @@ function Conversations({ id, reload }: { id: number; reload: () => void }) {
       </Card>
       <Err e={r.error} />
       {r.data?.map((c: any) => (
-        <Card key={c.id} title={<>{c.channel} {c.conversation_name || `#${c.id}`} <Badge tone={c.transcript_status === "AVAILABLE" ? "ok" : c.transcript_status === "PARTIAL" || c.transcript_status === "SUMMARY_ONLY" ? "warn" : "neutral"}>{c.transcript_status}</Badge> {c.is_connected ? <Badge tone="ok">connected</Badge> : <Badge>not connected</Badge>}</>}>
+        <Card key={c.id} title={<>{c.channel} {c.conversation_name || `#${c.id}`} <Badge tone={c.transcript_status === "AVAILABLE" ? "ok" : c.transcript_status === "PARTIAL" || c.transcript_status === "SUMMARY_ONLY" ? "warn" : "neutral"}>{c.transcript_status}</Badge> {c.is_connected ? <Badge tone="ok">connected</Badge> : <Badge>not connected</Badge>} {c.dialer_url && <a className="small" href={c.dialer_url} target="_blank" rel="noopener noreferrer">Open in Revenue.io ↗</a>}</>}>
           <KV items={[["When", fmt(c.occurred_at)], ["Duration", c.duration_seconds != null ? `${c.duration_seconds}s` : "—"], ["Outcome", c.outcome], ["Record ID", c.sf_record_id],
             ["Normalised URL", c.normalized_url ? <a href={c.normalized_url} target="_blank" rel="noreferrer noopener">{c.normalized_url}</a> : "—"], ["Original URL", c.original_url]]} />
           {c.summaries.map((s: any) => <div key={s.id}><b>Summary</b> <span className="small muted">({s.source})</span><div className="quote">{s.summary}</div></div>)}

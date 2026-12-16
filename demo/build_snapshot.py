@@ -136,7 +136,8 @@ snap: dict = {"generated_at": datetime.now(timezone.utc).isoformat(), "roles": {
 for role, h in (("admin", A), ("asha", ASHA), ("ben", BEN)):
     S = {}
     g = lambda p: S.__setitem__(p, c.get("/api" + p, headers=h).json())  # noqa: E731
-    for p in ("/auth/me", "/leads/summary", "/revenue-at-risk", "/followups/tracker", "/notifications", "/users", "/catalog", "/reports"):
+    for p in ("/auth/me", "/leads/summary", "/revenue-at-risk", "/followups/tracker", "/notifications", "/users", "/catalog", "/reports",
+              "/transcripts/missing"):
         g(p)
     S["/leads"] = c.get("/api/leads?page_size=200", headers=h).json()
     for st in ("NEW", "ATC", "IC", "OH", "INACTIVE", "NOT_INTERESTED", "CONVERTED", "REACTIVATED", "AI_REACTIVATED"):

@@ -1,9 +1,10 @@
 """Lead profiles, stages, assignment, timeline, contact attempts, conversations, facts, quotes, catalog."""
 from __future__ import annotations
 
+import re
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
@@ -266,6 +267,17 @@ def update_converted(lead_id: int, body: ConvertedUpdate, user: User = Depends(c
 
 
 # ------------------------------------------------------------ conversations
+DIALER_ID_RE = re.compile(r"\b(rc\d{6,})\b", re.I)
+
+
+def dialer_link(name: str | None, cfg: dict) -> str | None:
+    """Link to the dialer's own page for this call (opened by the user in their browser; never fetched here)."""
+    tpl = str(cfg.get("dialer_conversation_url") or "")
+    if not name or not re.fullmatch(r"rc\d{6,}", name, re.I) or not tpl.startswith("https://") or "{name}" not in tpl:
+        return None
+    return tpl.replace("{name}", name.lower())
+
+
 def _conv_out(db, c: Conversation, full: bool = True):
     tx = db.scalars(select(Transcript).where(Transcript.conversation_id == c.id).order_by(Transcript.id)).all()
     sm = db.scalars(select(ConversationSummary).where(ConversationSummary.conversation_id == c.id)
@@ -273,6 +285,7 @@ def _conv_out(db, c: Conversation, full: bool = True):
     src = db.scalars(select(ConversationSource).where(ConversationSource.conversation_id == c.id)
                      .order_by(ConversationSource.id)).all()
     return {"id": c.id, "channel": c.channel, "conversation_name": c.conversation_name, "sf_record_id": c.sf_record_id,
+            "dialer_url": dialer_link(c.conversation_name, get_config(db)),
             "original_url": c.original_url, "normalized_url": c.normalized_url, "occurred_at": _i(c.occurred_at),
             "duration_seconds": c.duration_seconds, "outcome": c.outcome, "is_attempt": c.is_attempt,
             "is_connected": c.is_connected, "transcript_status": c.transcript_status, "notes": c.notes,
@@ -492,3 +505,93 @@ def upsert_course(body: CourseIn, admin: User = Depends(require_admin), db: Sess
     audit(db, admin.id, "course_upserted", "course_catalog", c.id, {"sku": c.sku, "verified": body.mark_verified})
     db.commit()
     return _course_out(c)
+
+
+# ------------------------------------------------------------ transcript collection (user-driven)
+TRANSCRIPT_EXT = (".txt", ".vtt", ".srt", ".csv", ".json", ".md")
+MAX_TRANSCRIPT_FILES, MAX_TRANSCRIPT_BYTES = 300, 2 * 1024 * 1024
+
+
+@router.get("/transcripts/missing")
+def transcripts_missing(limit: int = Query(500, le=5000), user: User = Depends(current_user),
+                        db: Session = Depends(get_db)):
+    """Calls that have a dialer ID but no full transcript yet, newest first, with the link to open each one."""
+    cfg = get_config(db)
+    q = lead_scope(select(Conversation, Lead).join(Lead, Lead.id == Conversation.lead_id)
+                   .where(Conversation.transcript_status != TranscriptStatus.AVAILABLE.value,
+                          Conversation.conversation_name.is_not(None)), user)
+    out = []
+    for c, lead in db.execute(q.order_by(Conversation.occurred_at.desc().nullslast())).all():
+        link = dialer_link(c.conversation_name, cfg)
+        if link:
+            out.append({"conversation_id": c.id, "conversation_name": c.conversation_name, "lead_id": lead.id,
+                        "lead_name": lead.name, "occurred_at": _i(c.occurred_at), "outcome": c.outcome,
+                        "duration_seconds": c.duration_seconds, "transcript_status": c.transcript_status,
+                        "dialer_url": link})
+        if len(out) >= limit:
+            break
+    return {"total": len(out), "items": out}
+
+
+def _attach_by_dialer_id(db, user, rc: str, text: str, source: str) -> dict:
+    c = db.scalar(lead_scope(select(Conversation).join(Lead, Lead.id == Conversation.lead_id)
+                             .where(func.lower(Conversation.conversation_name) == rc.lower()), user))
+    if c is None:
+        return {"id": rc, "result": "unmatched", "detail": "No call with this ID in your leads (import the report first)"}
+    lead = db.get(Lead, c.lead_id)
+    added = add_transcript(db, c, lead, text, source_type=source, actor=user)
+    return {"id": rc, "result": "added" if added else "already_stored", "conversation_id": c.id, "lead_id": lead.id}
+
+
+@router.post("/transcripts/bulk")
+async def transcripts_bulk(files: list[UploadFile] = File(default=[]), user: User = Depends(current_user),
+                           db: Session = Depends(get_db)):
+    """Attach many transcript files (downloaded by the user from the dialer) at once.
+    Each file is matched to a call by the rc… ID in its file name, else in its first lines."""
+    if len(files) > MAX_TRANSCRIPT_FILES:
+        raise HTTPException(413, f"At most {MAX_TRANSCRIPT_FILES} files per upload")
+    results = []
+    for f in files:
+        name = (f.filename or "")[:200]
+        data = await f.read(MAX_TRANSCRIPT_BYTES + 1)
+        if not name.lower().endswith(TRANSCRIPT_EXT):
+            results.append({"file": name, "result": "rejected", "detail": "Use .txt, .vtt, .srt, .csv, .json or .md"})
+            continue
+        if len(data) > MAX_TRANSCRIPT_BYTES:
+            results.append({"file": name, "result": "rejected", "detail": "File larger than 2 MB"})
+            continue
+        try:
+            text = data.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            text = data.decode("cp1252", errors="replace")
+        m = DIALER_ID_RE.search(name) or DIALER_ID_RE.search(text[:4000])
+        if not m or not text.strip():
+            results.append({"file": name, "result": "unmatched", "detail": "No rc… call ID in the file name or text"})
+            continue
+        results.append({"file": name, **_attach_by_dialer_id(db, user, m.group(1), text, "file_upload")})
+    db.commit()
+    audit(db, user.id, "transcripts_bulk_upload", "conversation", None,
+          {"files": len(files), "added": sum(1 for r in results if r["result"] == "added")})
+    db.commit()
+    return {"results": results}
+
+
+@router.post("/transcripts/paste")
+def transcripts_paste(body: TextIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """Paste one or many copied transcripts; each starts with a line holding only its rc… call ID."""
+    blocks, cur, buf = [], None, []
+    for line in (body.content or "").splitlines():
+        m = re.fullmatch(r"\s*(rc\d{6,})\s*:?\s*", line, re.I)
+        if m:
+            if cur and "".join(buf).strip():
+                blocks.append((cur, "\n".join(buf).strip()))
+            cur, buf = m.group(1), []
+        elif cur:
+            buf.append(line)
+    if cur and "".join(buf).strip():
+        blocks.append((cur, "\n".join(buf).strip()))
+    if not blocks:
+        raise HTTPException(422, "Start each transcript with a line containing only its call ID, e.g. rc524924643")
+    results = [_attach_by_dialer_id(db, user, rc, text, "manual_paste") for rc, text in blocks]
+    db.commit()
+    return {"results": results}

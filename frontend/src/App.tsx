@@ -6,6 +6,7 @@ import Dashboard from "./pages/Dashboard";
 import Leads from "./pages/Leads";
 import LeadDetail from "./pages/LeadDetail";
 import FollowUps from "./pages/FollowUps";
+import Transcripts from "./pages/Transcripts";
 import Risk from "./pages/Risk";
 import Reports from "./pages/Reports";
 import DataControl from "./pages/DataControl";
@@ -44,6 +45,7 @@ export default function App() {
             <NavLink to="/" end>Dashboard</NavLink>
             <NavLink to="/leads">Leads</NavLink>
             <NavLink to="/followups">Follow-up Promises</NavLink>
+            <NavLink to="/transcripts">Call Transcripts</NavLink>
             <NavLink to="/risk">Revenue at Risk</NavLink>
             <NavLink to="/reports">Reports</NavLink>
             {admin && <>
@@ -71,6 +73,7 @@ export default function App() {
             <Route path="/leads" element={<Leads />} />
             <Route path="/leads/:id" element={<LeadDetail />} />
             <Route path="/followups" element={<FollowUps />} />
+            <Route path="/transcripts" element={<Transcripts />} />
             <Route path="/risk" element={<Risk />} />
             <Route path="/reports" element={<Reports />} />
             {admin && <>

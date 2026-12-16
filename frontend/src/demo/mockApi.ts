@@ -60,10 +60,33 @@ function get(p: string, q: URLSearchParams, full: string) {
   throw new DemoError(404, "Not available in demo");
 }
 
+function matchRc(rc: string, text: string): Any {
+  const miss = S()["/transcripts/missing"]; const i = miss?.items?.findIndex((x: Any) => x.conversation_name.toLowerCase() === rc.toLowerCase()) ?? -1;
+  if (i < 0 || !text.trim()) return { id: rc, result: "unmatched", detail: "No call with this ID in your leads (import the report first)" };
+  const it = miss.items.splice(i, 1)[0]; miss.total = miss.items.length;
+  return { id: rc, result: "added", conversation_id: it.conversation_id, lead_id: it.lead_id };
+}
+async function demoTranscripts(files: { file: string; f: File }[]) {
+  const results = [];
+  for (const { file, f } of files) {
+    if (!/\.(txt|vtt|srt|csv|json|md)$/i.test(file)) { results.push({ file, result: "rejected", detail: "Use .txt, .vtt, .srt, .csv, .json or .md" }); continue; }
+    const text = await f.text(); const m = file.match(/\b(rc\d{6,})\b/i) || text.slice(0, 4000).match(/\b(rc\d{6,})\b/i);
+    results.push(m ? { file, ...matchRc(m[1], text) } : { file, result: "unmatched", detail: "No rc… call ID in the file name or text" });
+  }
+  return { results };
+}
+
 function write(p: string, body: Any, form?: FormData) {
   const s = S();
   let m;
   if (p === "/imports" && form) return parseUpload(form.get("file") as File);
+  if (p === "/transcripts/bulk" && form) return demoTranscripts((form.getAll("files") as File[]).map((f) => ({ file: f.name, f })));
+  if (p === "/transcripts/paste") {
+    const blocks: { id: string; text: string }[] = []; let cur = "";
+    for (const line of String(body.content || "").split(/\r?\n/)) { const mm = line.match(/^\s*(rc\d{6,})\s*:?\s*$/i); if (mm) { cur = mm[1]; blocks.push({ id: cur, text: "" }); } else if (cur) blocks[blocks.length - 1].text += line + "\n"; }
+    if (!blocks.length) throw new DemoError(422, "Start each transcript with a line containing only its call ID, e.g. rc524924643");
+    return { results: blocks.map((b) => matchRc(b.id, b.text)) };
+  }
   if ((m = p.match(/^\/imports\/(\d+)\/(preview|commit)$/))) return runImport(Number(m[1]), body, m[2] === "commit");
   if ((m = p.match(/^\/leads\/(\d+)\/stage$/))) {
     const id = Number(m[1]); const d = s[`/leads/${id}`];
