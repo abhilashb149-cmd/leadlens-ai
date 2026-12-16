@@ -95,14 +95,17 @@ const FIELDS: Record<string, string[]> = {
   email: ["email", "emailid", "emailaddress"], phone: ["phone", "mobile", "mobilenumber", "phonenumber", "contactnumber", "contact"],
   country: ["country", "countryname"], cluster: ["cluster", "region", "team", "pod"],
   assigned_ism: ["assignedism", "ism", "owner", "leadowner", "ownername", "assignedto", "ownerfullname"],
-  stage: ["leadstatus", "stage", "leadstage", "bucket"], activity_status: ["activitystatus", "taskstatus", "status"], assigned_at: ["assignedat", "assignmentdate", "assigneddate", "assignmentdatetime", "assignedon", "leadownerassigneddate", "ownerassigneddate", "leadassigneddate"],
+  stage: ["leadstatus", "stage", "leadstage", "bucket"], activity_status: ["activitystatus", "taskstatus", "status"], assigned_at: ["assignedat", "assignmentdate", "assigneddate", "assignmentdatetime", "assignedon", "leadownerassigneddate", "ownerassigneddate", "leadassigneddate", "assigneddatetimeviaroundrobin"],
   course: ["course", "courseinterest", "program", "product", "coursename", "primarycourseinterested", "courseinterested", "primarycourse"], sku: ["sku", "productcode", "coursesku"],
-  enquiry_date: ["enquirydate", "inquirydate", "createddate", "leadcreateddate", "enquirydatetime"], lead_source: ["leadsource", "source", "channel"],
+  enquiry_date: ["enquirydate", "inquirydate", "createddate", "createddatetime", "leadcreateddate", "enquirydatetime"], lead_source: ["leadsource", "source", "channel"],
   last_activity_at: ["lastactivity", "lastactivitydate", "lastactivityat"],
   last_modified_at: ["lastmodifieddatetime", "lastmodifieddate", "lastmodified", "lastmodifiedat"],
-  years_of_experience: ["yearsofexperience", "experience", "workexperience", "totalexperience", "experienceyears"], utm_source: ["utmsource"],
-  conversation_name: ["conversationname", "callname", "conversation", "callid", "interactionname", "activityid", "taskid"],
-  conversation_url: ["conversationurl", "url", "recordurl", "callurl", "conversationlink", "link", "conversationid", "conversationrecordid"],
+  years_of_experience: ["yearsofexperience", "experience", "workexperience", "totalexperience", "experienceyears", "totalyearsofworkexperience"], utm_source: ["utmsource"], course_category: ["primarycategoryofinterest", "categoryofinterest", "coursecategory"],
+  next_activity_date: ["nextactivitydate"], lead_record_url: ["recordurl", "leadurl"], chat_transcript: ["conversation", "chattranscript"],
+  activity_subject: ["subject", "activitysubject"], activity_modified_at: ["lastmodifieddatetime2"],
+  transcript_text: ["text", "linetext", "utterance"], transcript_speaker: ["speaker", "participant"], transcript_time: ["timestamp", "linetime"],
+  conversation_name: ["conversationname", "callname", "callid", "interactionname", "activityid", "taskid"],
+  conversation_url: ["conversationurl", "url", "callurl", "conversationlink", "link", "conversationid", "conversationrecordid"],
   conversation_channel: ["conversationchannel", "interactiontype", "activitytype", "medium", "tasktype", "type"],
   call_datetime: ["calldatetime", "calldate", "calltime", "callstarttime", "activitydate", "conversationdate", "duedate"],
   call_duration: ["callduration", "duration", "durationseconds", "talktime", "calldurationinseconds"],
@@ -170,8 +173,11 @@ async function parseUpload(file: File) {
   const ws = wb.Sheets[wb.SheetNames[0]];
   const grid = (XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: "" }) as Any[][]).map((r) => r.map(cellStr)).filter((r) => r.some((c) => c));
   if (!grid.length) throw new DemoError(422, "File is empty");
-  const headers = grid[0].map((h) => String(h).trim());
-  const rows = grid.slice(1, 200001).filter((r) => { const c = r.filter((x) => x); return !(c.length === 1 && FOOTER_RE.test(c[0])); }).map((r) => Object.fromEntries(headers.map((h, i) => [h, String(r[i] ?? "").trim()])));
+  const hi = Math.max(0, grid.slice(0, 50).findIndex((r) => r.filter((c) => c).length >= 3));
+  grid.splice(0, hi);
+  const seenH: Record<string, number> = {};
+  const headers = grid[0].map((h) => { const t = String(h).trim(); if (!t) return t; const k = t.toLowerCase(); seenH[k] = (seenH[k] || 0) + 1; return seenH[k] > 1 ? `${t} (${seenH[k]})` : t; });
+  const rows = grid.slice(1, 200001).filter((r) => { const c = r.filter((x) => x); return !(c.length === 1 && FOOTER_RE.test(c[0])) && !(c.length <= 3 && /^(grand ?total|sub ?total|total|count)\b/i.test(c[0])); }).map((r) => Object.fromEntries(headers.map((h, i) => [h, String(r[i] ?? "").trim()])));
   const id = nextId++;
   const batch = { id, batch_code: Math.random().toString(16).slice(2, 14), filename: file.name, sha256: "(computed by server)", size_bytes: file.size,
     uploaded_at: now(), uploaded_by: me().full_name, status: "uploaded", report_generated_at: null, headers, column_mapping: suggest(headers),
@@ -209,7 +215,7 @@ function runImport(id: number, body: Any, commit: boolean) {
     if (map.lead_id && !lidRaw) { outcome = "invalid"; msgs.push("Missing Lead ID"); }
     else if (!lid) { outcome = "invalid"; msgs.push("Row has no Lead ID, valid email or phone to identify the lead"); }
     else if (lidRaw && !/^[A-Za-z0-9_\-]{3,64}$/.test(lidRaw)) { outcome = "invalid"; msgs.push("Lead ID has invalid characters"); }
-    let convKey = g("conversation_name");
+    let convKey = g("conversation_name") || (g("activity_subject") ? `task|${lidRaw || g("email")}|${g("activity_subject")}|${g("activity_modified_at")}` : "");
     const url = g("conversation_url");
     if (url) { try { convKey = normaliseUrl(url, host).id; } catch (e: Any) { flags.push("invalid_conversation_url"); msgs.push(e.message); } }
     if (!outcome) {

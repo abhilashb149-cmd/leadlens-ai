@@ -17,7 +17,7 @@ from ..models import (Conversation, ConversationSource, ImportBatch, ImportRow, 
                       Stage, User)
 from . import leads as lead_svc
 from .conversations import add_summary, add_transcript, upgrade_status
-from .file_parsing import parse_table, sniff_kind
+from .file_parsing import parse_table, parse_table_meta, sniff_kind
 from .sf_url import SalesforceUrlError, normalise
 
 # canonical field -> header synonyms (normalised: lowercase alphanumerics)
@@ -31,20 +31,29 @@ FIELDS: dict[str, list[str]] = {
     "assigned_ism": ["assignedism", "ism", "owner", "leadowner", "ownername", "assignedto", "ownerfullname"],
     "stage": ["leadstatus", "stage", "leadstage", "bucket"],  # bare "Status" = activity status
     "assigned_at": ["assignedat", "assignmentdate", "assigneddate", "assignmentdatetime", "assignedon",
-                    "leadownerassigneddate", "ownerassigneddate", "leadassigneddate"],
+                    "leadownerassigneddate", "ownerassigneddate", "leadassigneddate",
+                    "assigneddatetimeviaroundrobin", "roundrobinassigneddate"],
     "course": ["course", "courseinterest", "program", "product", "coursename", "primarycourseinterested",
                "courseinterested", "primarycourse"],
     "sku": ["sku", "productcode", "coursesku"],
-    "enquiry_date": ["enquirydate", "inquirydate", "createddate", "leadcreateddate", "enquirydatetime"],
+    "enquiry_date": ["enquirydate", "inquirydate", "createddate", "createddatetime", "leadcreateddate", "enquirydatetime"],
     "lead_source": ["leadsource", "source", "channel"],
     "last_activity_at": ["lastactivity", "lastactivitydate", "lastactivityat"],
     "last_modified_at": ["lastmodifieddatetime", "lastmodifieddate", "lastmodified", "lastmodifiedat"],
     "years_of_experience": ["yearsofexperience", "experience", "workexperience", "totalexperience",
-                            "experienceyears"],
+                            "experienceyears", "totalyearsofworkexperience"],
+    "course_category": ["primarycategoryofinterest", "categoryofinterest", "coursecategory", "category"],
+    "next_activity_date": ["nextactivitydate", "nextactivity"],
+    "lead_record_url": ["recordurl", "leadurl", "leadrecordurl", "salesforceurl"],
+    # lead-level chat transcript field ("Conversation" in Simplilearn lead reports)
+    "chat_transcript": ["conversation", "chattranscript", "livechattranscript", "chat"],
+    # activity (Task) columns of a combined Lead + Activity report; no Task ID is exported
+    "activity_subject": ["subject", "activitysubject", "tasksubject"],
+    "activity_modified_at": ["lastmodifieddatetime2", "activitylastmodifieddate", "tasklastmodifieddate"],
     "utm_source": ["utmsource"],
-    "conversation_name": ["conversationname", "callname", "conversation", "callid", "interactionname", "activityid",
+    "conversation_name": ["conversationname", "callname", "callid", "interactionname", "activityid",
                           "taskid"],
-    "conversation_url": ["conversationurl", "url", "recordurl", "callurl", "conversationlink", "link", "conversationid",
+    "conversation_url": ["conversationurl", "url", "callurl", "conversationlink", "link", "conversationid",
                          "conversationrecordid"],
     "conversation_channel": ["conversationchannel", "interactiontype", "activitytype", "medium", "tasktype", "type"],
     "call_datetime": ["calldatetime", "calldate", "calltime", "callstarttime", "activitydate", "conversationdate",
@@ -55,6 +64,10 @@ FIELDS: dict[str, list[str]] = {
     "transcript": ["transcript", "calltranscript", "conversationtranscript"],
     "summary": ["summary", "callsummary", "conversationsummary", "notes", "comments", "description"],
     "enrolment_status": ["enrolmentstatus", "enrollmentstatus", "enrolled", "paymentstatus"],
+    # line-per-row transcript exports from the dialer (e.g. Revenue.io): grouped into one transcript per call
+    "transcript_text": ["text", "linetext", "utterance", "transcripttext", "sentence"],
+    "transcript_speaker": ["speaker", "speakername", "participant", "role"],
+    "transcript_time": ["timestamp", "linetime", "offset", "starttime", "time"],
     "report_generated_at": ["reportgeneratedat", "reportdate", "reportgenerated", "generatedat", "asof", "reporttimestamp"],
 }
 REQUIRED = ("lead_id",)  # or, when the export has no Lead ID column, email/phone (see IDENTITY_FIELDS)
@@ -72,14 +85,17 @@ STAGE_SYNONYMS = {
 }
 CONNECTED_WORDS = re.compile(r"connect|answered|spoke|interested|call ?back|follow ?up|discussed|completed", re.I)
 NOT_CONNECTED_WORDS = re.compile(r"no ?answer|not ?answered|unanswered|busy|voicemail|switched ?off|unreachable|"
-                                 r"invalid|wrong|not ?reachable|rnr|ringing|missed|failed|dnc", re.I)
+                                 r"invalid|wrong|not ?reachable|rnr|ringing|missed|failed|dnc|\bnc\b|\bnr\b|dnp|\bvm\b|"
+                                 r"sw\.? ?off|no ?response", re.I)
 LEAD_ID_RE = re.compile(r"^[A-Za-z0-9_\-]{3,64}$")
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 TAG_RE = re.compile(r"<[^>]{0,200}>")
 ISO_DT_RE = re.compile(r"^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}:\d{2}(?::\d{2})?))?$")
 TEXT_DATE_RE = re.compile(r"^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})")
 DATE_FIELDS = ("assigned_at", "enquiry_date", "last_activity_at", "last_modified_at", "call_datetime",
-               "report_generated_at")
+               "report_generated_at", "activity_modified_at", "next_activity_date")
+CHAT_LINE_RE = re.compile(r"^\(\d{1,2}:\d{2}(:\d{2})? ?[AP]M\)", re.I | re.M)
+AS_OF_RE = re.compile(r"\bAs of (\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(?::\d{2})?)")
 MIN_PHONE_DIGITS = 6
 
 
@@ -121,6 +137,32 @@ def detect_swapped_date_columns(rows: list[dict], mapping: dict, cfg: dict) -> l
         if iso_days and text_dmy and max(iso_days) <= 12:
             out.append(f)
     return out
+
+
+def group_transcript_lines(rows: list[dict], mapping: dict) -> tuple[list[dict], dict]:
+    """Turn a transcript file with one spoken line per row into one row per call with the whole transcript.
+    The call is identified by the conversation name/URL column; lines keep their file order."""
+    key_cols = [mapping.get(f) for f in ("lead_id", "email", "phone", "conversation_name", "conversation_url")]
+    tcol, scol, ccol = mapping["transcript_text"], mapping.get("transcript_speaker"), mapping.get("transcript_time")
+    if not (mapping.get("conversation_name") or mapping.get("conversation_url")):
+        raise ValueError("A transcript-lines file needs the call ID column mapped (Conversation name or URL)")
+    groups: dict[tuple, dict] = {}
+    for r in rows:
+        k = tuple((r.get(c) or "").strip() for c in key_cols if c)
+        text = (r.get(tcol) or "").strip()
+        g = groups.setdefault(k, {"row": dict(r), "lines": []})
+        if text:
+            who = (r.get(scol) or "").strip() if scol else ""
+            at = (r.get(ccol) or "").strip() if ccol else ""
+            g["lines"].append(f"{'[' + at + '] ' if at else ''}{who + ': ' if who else ''}{text}")
+    out = []
+    for g in groups.values():
+        row = g["row"]
+        row["__transcript__"] = "\n".join(g["lines"])
+        out.append(row)
+    m = {k: v for k, v in mapping.items() if k not in ("transcript_text", "transcript_speaker", "transcript_time")}
+    m["transcript"] = "__transcript__"
+    return out, m
 
 
 def unswap_iso(v: str) -> str:
@@ -240,6 +282,11 @@ def normalise_row(raw: dict, mapping: dict, cfg: dict, batch_report_ts: datetime
     if vals["learner_name"]:
         vals["learner_name"] = person_name(vals["learner_name"])
     vals["utm_source"] = get("utm_source")[:500] or None
+    vals["course_category"] = clean_text(get("course_category"))[:255] or None
+    vals["chat_transcript"] = get("chat_transcript") or None
+    rec_url = get("lead_record_url")
+    if rec_url and lid and lid[:15] not in rec_url:
+        flags.append("record_url_mismatch")
     yoe = get("years_of_experience")
     vals["years_of_experience"] = repair_experience(yoe)[:60] if yoe else None
     em = get("email")
@@ -281,6 +328,15 @@ def normalise_row(raw: dict, mapping: dict, cfg: dict, batch_report_ts: datetime
             vals["url_error"] = str(e)
     vals["transcript"] = get("transcript") or None
     vals["summary"] = get("summary") or None
+    subj = clean_text(get("activity_subject"))[:255]
+    if subj and not (vals["conversation_name"] or vals["sf_record"]):
+        # A Task row without a Task ID: key it on lead + subject + the activity's own modified time
+        vals["conversation_name"] = "Task " + sha(f"{lid}|{get('email')}|{subj}|{get('activity_modified_at')}")[:12]
+        vals["call_outcome"] = vals["call_outcome"] or subj
+        vals["call_datetime"] = vals["call_datetime"] or vals["activity_modified_at"]
+        if not vals["conversation_channel"]:
+            vals["conversation_channel"] = "call" if re.search(r"call|rnr|\bnr\b|dnp|\bvm\b|\bnc\b", subj, re.I) else "other"
+    vals["activity_subject"] = subj or None
     has_conv = bool(vals["conversation_name"] or vals["sf_record"] or vals["call_datetime"])
     if has_conv and OPEN_ACTIVITY.match(get("activity_status")):
         flags.append("scheduled_activity")  # an open task is a planned follow-up, never a past call attempt
@@ -305,7 +361,8 @@ def normalise_row(raw: dict, mapping: dict, cfg: dict, batch_report_ts: datetime
 # ---------- storage ----------
 def store_upload(db: Session, *, filename: str, data: bytes, user: User, upload_dir: str) -> ImportBatch:
     kind = sniff_kind(filename, data[:8192])
-    headers, rows = parse_table(data, kind)
+    headers, rows, preamble = parse_table_meta(data, kind)
+    as_of = next((m.group(1) for line in preamble if (m := AS_OF_RE.search(line))), None)
     digest = hashlib.sha256(data).hexdigest()
     os.makedirs(upload_dir, exist_ok=True)
     safe_name = re.sub(r"[^A-Za-z0-9._-]", "_", os.path.basename(filename))[-120:]
@@ -320,7 +377,7 @@ def store_upload(db: Session, *, filename: str, data: bytes, user: User, upload_
                         uploaded_by_id=user.id, headers=headers, row_count=len(rows),
                         column_mapping=suggest_mapping(headers),
                         summary={"file_previously_imported_batch": previous.batch_code if previous else None,
-                                 "kind": kind})
+                                 "kind": kind, "report_as_of": as_of})
     db.add(batch)
     db.flush()
     return batch
@@ -356,7 +413,12 @@ def process_batch(db: Session, batch: ImportBatch, mapping: dict, cfg: dict, act
         raise ValueError(f"Mapped columns not in file: {bad_cols}")
     if not any(mapping.get(f) for f in IDENTITY_FIELDS):
         raise ValueError("Map a Lead ID column, or at least Email or Phone to identify leads")
+    if report_generated_at is None and (batch.summary or {}).get("report_as_of"):
+        report_generated_at = parse_dt(batch.summary["report_as_of"], cfg)  # "As of ..." line of the report
     rows = load_rows(batch)
+    orig_mapping = mapping
+    if mapping.get("transcript_text"):
+        rows, mapping = group_transcript_lines(rows, mapping)
     swapped = detect_swapped_date_columns(rows, mapping, cfg)
     sp = db.begin_nested()
     results = []
@@ -394,7 +456,7 @@ def process_batch(db: Session, batch: ImportBatch, mapping: dict, cfg: dict, act
             sp.commit()
             batch.status = "committed"
             batch.committed_at = datetime.now(timezone.utc)
-            batch.column_mapping = mapping
+            batch.column_mapping = orig_mapping
             batch.report_generated_at = report_generated_at
             batch.summary = {**(batch.summary or {}), **summary}
     except Exception:
@@ -520,7 +582,9 @@ def _process_row(db, batch, idx, raw, mapping, cfg, actor, batch_ts, seen_conv, 
         else:
             changed = lead_svc.apply_field_changes(db, lead, changes, source="import", batch_id=batch.id,
                                                    occurred_at=report_ts)
-        prof_new = {k: v[k] for k in ("years_of_experience", "utm_source") if v.get(k)}
+        prof_new = {k: v[k] for k in ("years_of_experience", "utm_source", "course_category") if v.get(k)}
+        if v.get("next_activity_date"):
+            prof_new["next_activity_date"] = v["next_activity_date"].date().isoformat()
         prof = dict(lead.learner_profile or {})
         prof_changed = [k for k, x in prof_new.items() if prof.get(k) != x]
         if prof_changed:
@@ -568,6 +632,21 @@ def _process_row(db, batch, idx, raw, mapping, cfg, actor, batch_ts, seen_conv, 
             out["conversation_id"] = conv.id
             if conv_key:
                 seen_conv[conv_key] = conv.id
+    # --- lead-level chat transcript (website live chat), stored once per distinct text ---
+    if v.get("chat_transcript"):
+        txt = v["chat_transcript"]
+        is_chat = bool(CHAT_LINE_RE.search(txt))
+        key = "Chat " + sha(txt)[:12]
+        if key not in seen_conv:
+            cv = {**v, "sf_record": None, "conversation_name": key, "call_datetime": None, "call_duration": None,
+                  "call_outcome": None, "conversation_channel": "chat",
+                  "transcript": txt if is_chat else None, "summary": None if is_chat else txt}
+            chat, chat_created, chat_msgs = _upsert_conversation(db, lead, cv, batch, cfg, stale)
+            if chat is not None:
+                seen_conv[key] = chat.id
+                conv_created = conv_created or chat_created
+                if chat_created:
+                    msgs.append("Chat transcript stored" if is_chat else "Lead conversation note stored")
     out["conversation_created"] = conv_created
 
     # --- provenance snapshot (idempotent) ---
@@ -602,7 +681,7 @@ def _upsert_conversation(db, lead, v, batch, cfg, stale):
         return None, False, msgs
     outcome, connected = classify_outcome(v["call_outcome"], v["call_duration"], cfg)
     channel = (v.get("conversation_channel") or "call").lower()
-    channel = next((c for c in ("whatsapp", "email", "sms", "call") if c in channel), "other")
+    channel = next((c for c in ("whatsapp", "email", "sms", "chat", "call") if c in channel), "other")
     created = False
     if conv is None:
         conv = Conversation(lead_id=lead.id, channel=channel, conversation_name=v["conversation_name"],

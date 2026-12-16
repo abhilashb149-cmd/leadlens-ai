@@ -4,7 +4,7 @@ _Last updated: 2026-12-16 · Version 1.0.0 (first complete build)_
 
 ## How to resume
 1. Read this file, then only the files for the task at hand (module map in `docs/ARCHITECTURE.md`).
-2. Backend: `cd backend && pytest -q` (59 tests, ~12 s). Frontend: `cd frontend && npm run build`.
+2. Backend: `cd backend && pytest -q` (61 tests, ~12 s). Frontend: `cd frontend && npm run build`.
 3. Browser smoke test: run API + `npm run dev`, `python -m app.cli seed-demo`, then `python e2e/smoke_test.py`.
 
 ## Stack decision (deviation from spec noted)
@@ -13,8 +13,8 @@ FastAPI + PostgreSQL + Alembic as specified. Frontend is **React + TypeScript bu
 ## Test status
 | Suite | Result |
 |---|---|
-| Backend pytest on SQLite | 59 passed |
-| Backend pytest on PostgreSQL 16 | 59 passed |
+| Backend pytest on SQLite | 61 passed |
+| Backend pytest on PostgreSQL 16 | 61 passed |
 | Alembic upgrade → downgrade → upgrade + `alembic check` (PG) | passed |
 | Frontend `tsc` + `vite build` | passed |
 | Browser E2E smoke (Chrome): admin + ISM flows, import via UI, ISM isolation, no console errors | passed |
@@ -53,6 +53,8 @@ FastAPI + PostgreSQL + Alembic as specified. Frontend is **React + TypeScript bu
 ## Known limitations / pending (honest list)
 - 🟡 **Fact extraction is rule-based** (keyword/pattern with verbatim quotes, labelled "machine-extracted"). Good for English transcripts with `Agent:/Learner:` speaker labels; needs tuning on real transcripts. ISMs can resolve or reject facts.
 - ✅ **Validated against a real Salesforce 'Leads' report shape (2026-12-16)** — file not committed; tests use a synthetic fixture (`tests/test_sf_export_shape.py`). Handled: no Lead ID column (identity by email, else phone; same phone + different email → conflict, never merged), `Primary Course Interested`, `Last Modified Date/Time` as row version, HTML in course labels, Excel day/month swaps in mixed date columns (auto-corrected and reported), experience ranges turned into dates (repaired into `learner_profile`), `0.0`/short phones, future Last Activity (flagged, ignored), Salesforce footer row, unmatched owners listed in the preview, "Last, First" names shown as "First Last". Daily-report guide: https://claude.ai/artifact/MDGfJZXBzhXciWtkHXxcNb (add Lead ID to the existing Leads report; optional Activities report columns are pre-mapped, open tasks flagged `scheduled_activity`).
+- ✅ **Combined Lead + Activity 'Formatted' report (2026-12-16)** imports: title/As-of lines skipped (As-of used as report time), repeated `Last Modified Date/Time` kept as the activity's time, Task rows without Task ID keyed on lead+subject+time, lead-level `Conversation` chat transcripts stored as chat conversations, Total row skipped, `Record URL` (lead page) checked against Lead ID.
+- ✅ **Dialer transcript files** (one spoken line per row: Lead ID, Call ID, Timestamp, Speaker, Text — e.g. a Revenue.io export) are grouped into one transcript per call. The backend never fetches Record URLs (spec rule); transcripts arrive by file upload, paste, or a future approved API.
 - 🟡 Sample export has no Lead ID, conversation/call/transcript, assigned-at or report-time columns: conversation intelligence, TAT and Revenue Protection evidence need those columns (or the approved SF API) to be useful.
 - 🟡 Email/WhatsApp engagement is analysed only when present in reports (`conversation_channel` column) or logged manually.
 - 🟡 Notifications are in-app only (email/SMS would need an external service → approval).
