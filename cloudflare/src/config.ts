@@ -41,11 +41,15 @@ export async function getConfig(db: Db): Promise<Record<string, any>> {
     const v = r.value;
     cfg[r.key] = v && typeof v === "object" && !Array.isArray(v) && "v" in v ? v.v : v;
   }
-  return cfg;
+  return Object.assign(cfg, structuredClone(written.get(db) || {}));  // values set earlier in this request
 }
+
+const written = new WeakMap<Db, Record<string, unknown>>();
 
 export async function setConfig(db: Db, key: string, value: unknown, userId: number) {
   if (!(key in DEFAULTS)) throw new Error(key);
+  if (!written.has(db)) written.set(db, {});
+  written.get(db)![key] = value;
   const row = await db.get("app_config", key, "key");
   if (row) await db.update("app_config", row, { value: { v: value }, updated_by_id: userId }, "key");
   else await db.insert("app_config", { key, value: { v: value }, updated_by_id: userId });

@@ -4,6 +4,7 @@ import { Db, QueryLimitError } from "./db";
 import { HttpError, Router, errorResponse, json } from "./http";
 import { coreRoutes } from "./routes/core";
 import { followupRoutes } from "./routes/followups";
+import { intelRoutes } from "./routes/intel";
 import { leadRoutes } from "./routes/leads";
 import { testRoutes } from "./routes/testing";
 
@@ -17,6 +18,7 @@ export async function handleApi(req: Request, env: Env): Promise<Response> {
     coreRoutes(r, db);
     leadRoutes(r, db);
     followupRoutes(r, db);
+    intelRoutes(r, db);
     if (env.LEADLENS_TEST_MODE === "1") testRoutes(r, db);  // local test runs only; never set in deployed envs
     try {
       const rq = new Request(req.url, { method: req.method, headers: req.headers, body });
