@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useState } from "react";
-import { Navigate, NavLink, Route, Routes, useNavigate } from "react-router-dom";
+import { Navigate, NavLink, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { api, DEMO, demo, getToken, setToken, User } from "./api";
 import Login from "./pages/Login";
 import ChangePassword from "./pages/ChangePassword";
@@ -29,6 +29,9 @@ export default function App() {
   const [snapAt, setSnapAt] = useState("");
   useEffect(() => { if (DEMO) demo().then((m) => setSnapAt(m.SNAPSHOT_AT)); }, []);
   const [modal, setModal] = useState<{ title: string; text: string } | null>(null);
+  const [menu, setMenu] = useState(false);  // phone layout: the menu folds away
+  const loc = useLocation();
+  useEffect(() => setMenu(false), [loc.pathname]);
   useEffect(() => {
     const h = (e: Event) => setModal((e as CustomEvent).detail);
     window.addEventListener("demo-text", h);
@@ -41,8 +44,9 @@ export default function App() {
   return (
     <Ctx.Provider value={{ user, logout }}>
       <div className="shell">
-        <aside className="side">
-          <div className="brand">LeadLens<span>.AI</span></div>
+        <aside className={`side${menu ? " open" : ""}`}>
+          <div className="brandrow"><div className="brand">LeadLens<span>.AI</span></div>
+            <button className="menubtn" aria-expanded={menu} aria-label="Menu" onClick={() => setMenu(!menu)}>{menu ? "✕" : "☰"}</button></div>
           <div className="tag">See Every Lead. Understand Every Conversation. Improve Every Conversion.</div>
           <nav>
             <NavLink to="/" end>Dashboard</NavLink>

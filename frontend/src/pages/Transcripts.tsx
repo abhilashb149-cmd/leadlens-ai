@@ -35,6 +35,9 @@ export default function Transcripts() {
       <p className="muted">LeadLens never logs in to Revenue.io or Salesforce for you. Open each call in your own browser, use <b>Actions → Download</b> or <b>Copy Transcript</b>, then drop the files or paste the text here. Each file or pasted block is matched to its call by the rc… ID.</p>
       <Err e={q.error} />{a.view}
       {status && <div className="alert info">{status}</div>}
+      <Card title="Fetch many transcripts at once">
+        <p className="small">The <a href="/tools/transcript-fetcher.html" target="_blank" rel="noopener">Transcript Fetcher</a> is a bookmark you run in your own Chrome on Revenue.io. It reads the calls of your Salesforce report and saves <code>Transcripts_…_part</code> CSV files. Drop those files below; big files are sent in small parts automatically.</p>
+      </Card>
       <Card title="1. Drop downloaded transcript files">
         <div className={`dropzone${drag ? " active" : ""}`} onDragOver={(e) => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)}
           onDrop={(e) => { e.preventDefault(); setDrag(false); sendFiles(e.dataTransfer.files); }}

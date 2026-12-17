@@ -17,7 +17,7 @@ const pyStrip = (s: string) => s.replace(/^\s+|\s+$/g, "");
 export async function storeFacts(db: Db, lead: Row, conv: Row | null, text: string, evidenceSource: string,
                                  actor: Row | null = null, extractedBy = "rule_engine"): Promise<number> {
   let n = 0;
-  const facts = extractFacts(text, evidenceSource);
+  const facts = extractFacts(text, evidenceSource, lead.name || "");
   if (!facts.length) return 0;
   let seen: Set<string> | undefined = db.memo.get("facts:" + lead.id);
   if (!seen) {

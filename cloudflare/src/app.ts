@@ -27,10 +27,14 @@ export async function handleApi(req: Request, env: Env): Promise<Response> {
     managementRoutes(r, db);
     if (env.LEADLENS_TEST_MODE === "1") testRoutes(r, db);  // local test runs only; never set in deployed envs
     try {
+      const t0 = Date.now();
       const rq = new Request(req.url, { method: req.method, headers: req.headers, body });
       const res = await r.handle({ req: rq, url: new URL(req.url), env, ip: req.headers.get("CF-Connecting-IP") });
       await db.commit();  // all writes of the request, atomically
-      if (env.LEADLENS_TEST_MODE === "1") res.headers.set("X-D1-Queries", String(db.queries));
+      if (env.LEADLENS_TEST_MODE === "1") {
+        res.headers.set("X-D1-Queries", String(db.queries));
+        res.headers.set("X-CPU-Approx", String(Date.now() - t0 - db.ioMs));
+      }
       return res;
     } catch (e) {
       // Two requests allocated the same new id: nothing was committed, so run the request again.

@@ -24,7 +24,7 @@ def upgrade_status(conv: Conversation, new_status: str):
 def store_facts(db: Session, lead: Lead, conv: Conversation | None, text: str, evidence_source: str,
                 actor: User | None = None, extracted_by: str = "rule_engine") -> int:
     n = 0
-    for f in extract_facts(text, evidence_source):
+    for f in extract_facts(text, evidence_source, lead.name or ""):
         h = sha(lead.id, f["fact_type"], f["evidence_quote"])
         if db.scalar(select(LeadFact.id).where(LeadFact.content_sha256 == h, LeadFact.lead_id == lead.id)):
             continue

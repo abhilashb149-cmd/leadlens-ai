@@ -39,11 +39,25 @@ LEARNER_COMMIT = re.compile(r"\b(i('| wi)ll|i will|i can)\s+(pay|enrol+|join|dec
 SPLIT = re.compile(r"(?<=[.!?])\s+|\n+")
 
 
-def _speaker(line: str) -> str:
-    if AGENT_PREFIX.match(line):
+# Dialer transcripts label lines "[m:ss] Full Name: text". A named speaker who shares a name with the
+# lead is the learner; any other named speaker is the ISM.
+NAMED_LINE = re.compile(r"^\s*\[\d{1,2}(?::\d{2}){1,2}\]\s*([^:\[\]]{2,60}?)\s*:")
+TS_PREFIX = re.compile(r"^\s*\[[\d:]+\]\s*")
+
+
+def _name_tokens(s: str) -> set[str]:
+    return {t for t in re.split(r"[^a-z0-9]+", (s or "").lower()) if len(t) >= 3}
+
+
+def _speaker(line: str, lead_tokens: set[str] = frozenset()) -> str:
+    body = TS_PREFIX.sub("", line, count=1)
+    if AGENT_PREFIX.match(body):
         return "agent"
-    if LEARNER_PREFIX.match(line):
+    if LEARNER_PREFIX.match(body):
         return "learner"
+    m = NAMED_LINE.match(line)
+    if m and lead_tokens:
+        return "learner" if _name_tokens(m.group(1)) & lead_tokens else "agent"
     return "unknown"
 
 
@@ -51,17 +65,18 @@ def sha(*parts) -> str:
     return hashlib.sha256("\x1f".join(str(p) for p in parts).encode()).hexdigest()
 
 
-def extract_facts(text: str, evidence_source: str) -> list[dict]:
+def extract_facts(text: str, evidence_source: str, lead_name: str = "") -> list[dict]:
     """Return [{fact_type, value, evidence_quote, speaker}] from text."""
     if not text:
         return []
+    lead_tokens = _name_tokens(lead_name)
     facts: list[dict] = []
     speaker = "unknown"
     for raw in SPLIT.split(text):
         sent = raw.strip()
         if len(sent) < 3:
             continue
-        sp = _speaker(sent)
+        sp = _speaker(sent, lead_tokens)
         if sp != "unknown":
             speaker = sp
         quote = sent[:500]

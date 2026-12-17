@@ -30,17 +30,29 @@ const SPLIT = /(?<=[.!?])\s+|\n+/;
 
 export type Fact = { fact_type: string; value: string; evidence_quote: string; speaker: string };
 
-const speakerOf = (line: string) => AGENT_PREFIX.test(line) ? "agent" : LEARNER_PREFIX.test(line) ? "learner" : "unknown";
+// Dialer transcripts label lines "[m:ss] Full Name: text". A named speaker who shares a name with the
+// lead is the learner; any other named speaker is the ISM.
+const NAMED_LINE = /^\s*\[\d{1,2}(?::\d{2}){1,2}\]\s*([^:\[\]]{2,60}?)\s*:/;
+const nameTokens = (s: string) => new Set((s || "").toLowerCase().split(/[^a-z0-9]+/).filter(t => t.length >= 3));
+const speakerOf = (line: string, leadTokens: Set<string>) => {
+  const body = line.replace(/^\s*\[[\d:]+\]\s*/, "");
+  if (AGENT_PREFIX.test(body)) return "agent";
+  if (LEARNER_PREFIX.test(body)) return "learner";
+  const m = NAMED_LINE.exec(line);
+  if (m && leadTokens.size) return [...nameTokens(m[1])].some(t => leadTokens.has(t)) ? "learner" : "agent";
+  return "unknown";
+};
 const pyStrip = (s: string) => s.replace(/^[\s\u00a0]+|[\s\u00a0]+$/g, "");
 
-export function extractFacts(text: string, evidenceSource: string): Fact[] {
+export function extractFacts(text: string, evidenceSource: string, leadName = ""): Fact[] {
   if (!text) return [];
+  const leadTokens = nameTokens(leadName);
   const facts: Fact[] = [];
   let speaker = "unknown";
   for (const raw of text.split(SPLIT)) {
     const sent = pyStrip(raw ?? "");
     if ([...sent].length < 3) continue;
-    const sp = speakerOf(sent);
+    const sp = speakerOf(sent, leadTokens);
     if (sp !== "unknown") speaker = sp;
     const quote = [...sent].slice(0, 500).join("");
     const v240 = [...sent].slice(0, 240).join("");

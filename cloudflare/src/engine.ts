@@ -47,13 +47,16 @@ export async function gatherMany(db: Db, leads: Row[], light = false): Promise<M
   const emails = JSON.stringify([...new Set(leads.map(l => l.email).filter(Boolean))]);
   const phones = JSON.stringify([...new Set(leads.map(l => l.phone).filter(Boolean))]);
   const skus = JSON.stringify([...new Set(leads.map(l => l.sku).filter(Boolean))]);
+  // light mode (reports, revenue at risk across all leads): only the columns the analysis reads
+  const ccols = light ? "id, lead_id, channel, conversation_name, occurred_at, duration_seconds, outcome, is_attempt, is_connected, ism_id, transcript_status, normalized_url" : "*";
+  const fcols = light ? "id, lead_id, conversation_id, fact_type, value, evidence_quote, evidence_source, extracted_by, status, created_at, resolved_at" : "*";
   const tcols = light ? "id, conversation_id, completeness, retrieved_at, '' AS content" : "*";
   const scols = light ? "id, conversation_id, created_at, '' AS summary" : "*";
   const [convs, tx, sm, facts, quotes, promises, tasks, actions, stages, courses, dupRows, batch, users, fh] = await db.many([
-    ["conversations", `SELECT * FROM conversations WHERE lead_id ${IN} ORDER BY occurred_at IS NULL, occurred_at DESC, id DESC`, ids],
+    ["conversations", `SELECT ${ccols} FROM conversations WHERE lead_id ${IN} ORDER BY occurred_at IS NULL, occurred_at DESC, id DESC`, ids],
     ["transcripts", `SELECT ${tcols} FROM transcripts WHERE conversation_id ${convIds} ORDER BY id`, ids],
     ["conversation_summaries", `SELECT ${scols} FROM conversation_summaries WHERE conversation_id ${convIds} ORDER BY id`, ids],
-    ["lead_facts", `SELECT * FROM lead_facts WHERE lead_id ${IN} ORDER BY id`, ids],
+    ["lead_facts", `SELECT ${fcols} FROM lead_facts WHERE lead_id ${IN} ORDER BY id`, ids],
     ["commercial_quotes", `SELECT * FROM commercial_quotes WHERE lead_id ${IN} ORDER BY id`, ids],
     ["follow_up_promises", `SELECT * FROM follow_up_promises WHERE lead_id ${IN} ORDER BY id`, ids],
     ["follow_up_tasks", `SELECT * FROM follow_up_tasks WHERE lead_id ${IN} ORDER BY id`, ids],

@@ -51,10 +51,14 @@ function dec(kind: Kind | undefined, v: any): any {
   }
 }
 
+const CONV = new Map<string, [string, Kind][]>();
+
 export class QueryLimitError extends Error {}
 
 export class Db {
   queries = 0;
+  /** Milliseconds spent waiting for D1 (test mode reports handler time minus this as X-CPU-Approx). */
+  ioMs = 0;
   private writes: D1PreparedStatement[] = [];
   private nextIds: Record<string, number> | null = null;
   /** Rows inserted in this request but not yet committed (for in-request duplicate checks). */
@@ -64,23 +68,32 @@ export class Db {
 
   constructor(public d1: D1Database) {}
 
+  async timed<T>(p: Promise<T>): Promise<T> {
+    const t = Date.now();
+    try { return await p; } finally { this.ioMs += Date.now() - t; }
+  }
+
   private count(n = 1) {
     this.queries += n;
     if (this.queries > QUERY_LIMIT) throw new QueryLimitError(`More than ${QUERY_LIMIT} D1 queries in one request`);
   }
 
+  /** Convert stored values in place (only datetime/json/bool/number columns need work). */
   decode(table: string, row: Row | null): Row | null {
     if (!row) return null;
-    const cols = COLS[table] || {};
-    const out: Row = {};
-    for (const [k, v] of Object.entries(row)) out[k] = dec(cols[k], v);
-    return out;
+    let conv = CONV.get(table);
+    if (!conv) {
+      conv = Object.entries(COLS[table] || {}).filter(([, k]) => k === "datetime" || k === "json" || k === "bool" || k === "number");
+      CONV.set(table, conv);
+    }
+    for (const [k, kind] of conv) { const v = row[k]; if (v !== null && v !== undefined) row[k] = dec(kind, v); }
+    return row;
   }
 
   /** SELECT returning rows of `table` (decoded). */
   async all(table: string, sql: string, ...args: unknown[]): Promise<Row[]> {
     this.count();
-    const { results } = await this.d1.prepare(sql).bind(...args.map(bindable)).all();
+    const { results } = await this.timed(this.d1.prepare(sql).bind(...args.map(bindable)).all());
     return (results as Row[]).map(r => this.decode(table, r)!);
   }
 
@@ -88,7 +101,7 @@ export class Db {
   async many(items: [string | null, string, ...unknown[]][]): Promise<Row[][]> {
     if (!items.length) return [];
     this.count();
-    const res = await this.d1.batch(items.map(([, sql, ...args]) => this.d1.prepare(sql).bind(...args.map(bindable))));
+    const res = await this.timed(this.d1.batch(items.map(([, sql, ...args]) => this.d1.prepare(sql).bind(...args.map(bindable)))));
     return res.map((r, i) => {
       const t = items[i][0];
       const rows = (r.results || []) as Row[];
@@ -103,7 +116,7 @@ export class Db {
   /** Raw query (no decoding) — counts, aggregates. */
   async raw(sql: string, ...args: unknown[]): Promise<Row[]> {
     this.count();
-    const { results } = await this.d1.prepare(sql).bind(...args.map(bindable)).all();
+    const { results } = await this.timed(this.d1.prepare(sql).bind(...args.map(bindable)).all());
     return results as Row[];
   }
 
