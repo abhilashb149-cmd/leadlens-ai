@@ -350,6 +350,7 @@
    "id": "int",
    "is_active": "bool",
    "last_login_at": "datetime",
+   "must_change_password": "bool",
    "password_hash": "text",
    "role": "text",
    "sf_user_name": "text"
@@ -487,7 +488,8 @@
   },
   "users": {
    "created_at": "$now",
-   "is_active": true
+   "is_active": true,
+   "must_change_password": false
   }
  },
  "onupdate": {

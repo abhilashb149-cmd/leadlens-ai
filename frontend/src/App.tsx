@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useState } from "react";
 import { Navigate, NavLink, Route, Routes, useNavigate } from "react-router-dom";
 import { api, DEMO, demo, getToken, setToken, User } from "./api";
 import Login from "./pages/Login";
+import ChangePassword from "./pages/ChangePassword";
 import Dashboard from "./pages/Dashboard";
 import Leads from "./pages/Leads";
 import LeadDetail from "./pages/LeadDetail";
@@ -9,6 +10,7 @@ import FollowUps from "./pages/FollowUps";
 import Transcripts from "./pages/Transcripts";
 import Risk from "./pages/Risk";
 import Reports from "./pages/Reports";
+import Team from "./pages/Team";
 import DataControl from "./pages/DataControl";
 import { Audit, Catalog, Settings, Users } from "./pages/Admin";
 
@@ -34,6 +36,7 @@ export default function App() {
   }, []);
   if (!ready) return <div className="center muted">Loading…</div>;
   if (!user) return <Routes><Route path="*" element={<Login onLogin={(u) => { setUser(u); nav("/"); }} />} /></Routes>;
+  if (user.must_change_password && !DEMO) return <ChangePassword forced onDone={() => setUser({ ...user, must_change_password: false })} />;
   const admin = user.role === "admin";
   return (
     <Ctx.Provider value={{ user, logout }}>
@@ -43,6 +46,7 @@ export default function App() {
           <div className="tag">See Every Lead. Understand Every Conversation. Improve Every Conversion.</div>
           <nav>
             <NavLink to="/" end>Dashboard</NavLink>
+            <NavLink to="/team">Team dashboard</NavLink>
             <NavLink to="/leads">Leads</NavLink>
             <NavLink to="/followups">Follow-up Promises</NavLink>
             <NavLink to="/transcripts">Call Transcripts</NavLink>
@@ -60,6 +64,7 @@ export default function App() {
           <div className="me">
             <div>{user.full_name}</div>
             <div className="muted">{admin ? "Admin" : "ISM"}</div>
+            <NavLink className="link small" to="/password">Change password</NavLink>
             <button className="link" onClick={logout}>Sign out</button>
           </div>
         </aside>
@@ -70,12 +75,14 @@ export default function App() {
             <pre className="json" style={{ maxHeight: "60vh", whiteSpace: "pre-wrap" }}>{modal.text}</pre></div></div>}
           <Routes>
             <Route path="/" element={<Dashboard />} />
+            <Route path="/team" element={<Team />} />
             <Route path="/leads" element={<Leads />} />
             <Route path="/leads/:id" element={<LeadDetail />} />
             <Route path="/followups" element={<FollowUps />} />
             <Route path="/transcripts" element={<Transcripts />} />
             <Route path="/risk" element={<Risk />} />
             <Route path="/reports" element={<Reports />} />
+            <Route path="/password" element={<ChangePassword onDone={() => {}} />} />
             {admin && <>
               <Route path="/admin/data" element={<DataControl />} />
               <Route path="/admin/users" element={<Users />} />

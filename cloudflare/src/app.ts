@@ -7,6 +7,7 @@ import { followupRoutes } from "./routes/followups";
 import { importRoutes } from "./routes/imports";
 import { intelRoutes } from "./routes/intel";
 import { leadRoutes } from "./routes/leads";
+import { managementRoutes } from "./routes/management";
 import { testRoutes } from "./routes/testing";
 import { transcriptRoutes } from "./routes/transcripts";
 
@@ -23,6 +24,7 @@ export async function handleApi(req: Request, env: Env): Promise<Response> {
     intelRoutes(r, db);
     importRoutes(r, db);
     transcriptRoutes(r, db);
+    managementRoutes(r, db);
     if (env.LEADLENS_TEST_MODE === "1") testRoutes(r, db);  // local test runs only; never set in deployed envs
     try {
       const rq = new Request(req.url, { method: req.method, headers: req.headers, body });

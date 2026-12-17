@@ -93,9 +93,13 @@ export function leadRoutes(r: Router, db: Db) {
     if (p.get("country")) { where.push("l.country = ?"); args.push(p.get("country")); }
     if (p.get("cluster")) { where.push("l.cluster = ?"); args.push(p.get("cluster")); }
     if (q) {
+      // name, email, phone (any formatting), Lead ID, or a call's rc… ID
       const like = `%${q.trim()}%`;
-      where.push("(l.name LIKE ? OR l.email LIKE ? OR l.phone LIKE ? OR l.sf_lead_id LIKE ?)");
-      args.push(like, like, like, like);
+      const digits = q.replace(/\D/g, "");
+      let cond = "l.name LIKE ? OR l.email LIKE ? OR l.phone LIKE ? OR l.sf_lead_id LIKE ? OR l.id IN (SELECT lead_id FROM conversations WHERE lower(conversation_name) = lower(?))";
+      args.push(like, like, like, like, q.trim());
+      if (digits.length >= 6) { cond += " OR replace(l.phone, '+', '') LIKE ?"; args.push(`%${digits.slice(-10)}%`); }
+      where.push(`(${cond})`);
     }
     const W = where.join(" AND ");
     const total = await db.scalar(`SELECT count(*) FROM leads l WHERE ${W}`, ...args);

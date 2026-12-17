@@ -6,6 +6,7 @@ CREATE TABLE IF NOT EXISTS users (
 	role VARCHAR(16) NOT NULL, 
 	password_hash VARCHAR(255) NOT NULL, 
 	is_active BOOLEAN NOT NULL, 
+	must_change_password BOOLEAN DEFAULT false NOT NULL, 
 	sf_user_name VARCHAR(255), 
 	created_at DATETIME NOT NULL, 
 	last_login_at DATETIME, 

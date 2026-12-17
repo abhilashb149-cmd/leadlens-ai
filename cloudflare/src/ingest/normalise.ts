@@ -43,7 +43,8 @@ export const FIELDS: Record<string, string[]> = {
   call_duration: ["callduration", "duration", "durationseconds", "talktime", "calldurationinseconds"],
   call_outcome: ["calloutcome", "outcome", "disposition", "callresult", "callstatus"],
   transcript: ["transcript", "calltranscript", "conversationtranscript"],
-  summary: ["summary", "callsummary", "conversationsummary", "notes", "comments", "description"],
+  summary: ["summary", "callsummary", "conversationsummary", "notes", "description"],
+  pain_points: ["comments", "painpoints", "objections", "painpointsobjections"],  // Revenue.io call comments
   enrolment_status: ["enrolmentstatus", "enrollmentstatus", "enrolled", "paymentstatus"],
   transcript_text: ["text", "linetext", "utterance", "transcripttext", "sentence"],
   transcript_speaker: ["speaker", "speakername", "participant", "role"],
@@ -341,6 +342,7 @@ export async function normaliseRow(raw: Raw, mapping: Row, cfg: Row, batchReport
   vals.stage = st ? mapStage(st, cfg) : null;
   if (st && vals.stage === null) flags.push("unknown_stage");
   vals.stage_raw = st || null;
+  vals.sf_status = cleanText(st).slice(0, 60) || null;  // exact Salesforce value (Duplicate, Junk Lead, ...)
   const url = get("conversation_url");
   vals.conversation_url_raw = url.slice(0, 2048) || null;
   vals.sf_record = null as NormalisedRecord | null;
@@ -356,7 +358,8 @@ export async function normaliseRow(raw: Raw, mapping: Row, cfg: Row, batchReport
   vals.no_transcript_reason = null;
   const ts = get("transcript_status_raw");
   if (ts && !vals.transcript && NO_TRANSCRIPT_RE.test(ts)) vals.no_transcript_reason = ts.slice(0, 120);
-  vals.summary = get("summary") || null;
+  const pain = get("pain_points");
+  vals.summary = [get("summary"), pain ? `Pain points: ${pain}` : ""].filter(Boolean).join("\n\n") || null;
   const subj = cleanText(get("activity_subject")).slice(0, 255);
   if (subj && !(vals.conversation_name || vals.sf_record)) {
     // A Task row without a Task ID: key it on lead + subject + the activity's own modified time

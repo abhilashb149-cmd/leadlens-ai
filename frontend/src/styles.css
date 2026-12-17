@@ -50,3 +50,8 @@ textarea { min-height: 70px; } label { display: block; font-size: 12px; color: v
 .modalbg { position: fixed; inset: 0; background: rgba(16,24,40,.45); display: grid; place-items: center; z-index: 10; padding: 16px; }
 .modal { width: min(760px, 100%); }
 .demo-roles { display: grid; gap: 8px; margin-top: 12px; } .demo-roles button { text-align: left; padding: 12px; }
+/* stage colours (team dashboard pipeline) */
+.s-NEW { background: #94a3b8; } .s-ATC { background: #f59e0b; } .s-IC { background: #3b82f6; } .s-OH { background: #a855f7; }
+.s-INACTIVE { background: #64748b; } .s-NOT_INTERESTED { background: #ef4444; } .s-CONVERTED { background: #16a34a; }
+.s-REACTIVATED, .s-AI_REACTIVATED { background: #0ea5e9; }
+.dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; vertical-align: middle; }

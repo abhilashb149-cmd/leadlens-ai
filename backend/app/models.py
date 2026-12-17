@@ -69,6 +69,8 @@ class User(Base):
     role: Mapped[str] = mapped_column(String(16))
     password_hash: Mapped[str] = mapped_column(String(255))
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    # set when an Admin issues a temporary password; the user picks their own at next sign-in
+    must_change_password: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
     sf_user_name: Mapped[str | None] = mapped_column(String(255), index=True)  # name as it appears in SF reports
     created_at: Mapped[datetime] = _ts(False, default=utcnow)
     last_login_at: Mapped[datetime | None] = _ts()

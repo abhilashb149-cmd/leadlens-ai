@@ -5,7 +5,7 @@ export const DEMO = import.meta.env.VITE_DEMO === "1";
 export const demo = () => import("./demo/mockApi");
 
 export type User = { id: number; email: string; full_name: string; role: "admin" | "ism"; is_active: boolean;
-  sf_user_name: string | null; last_login_at: string | null };
+  sf_user_name: string | null; last_login_at: string | null; must_change_password?: boolean };
 
 export class ApiError extends Error {
   status: number;

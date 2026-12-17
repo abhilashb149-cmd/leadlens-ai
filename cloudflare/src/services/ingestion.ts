@@ -284,7 +284,7 @@ async function processRow(c: Ctx, idx: number, raw: Raw, n: { values: Row; error
       changed = Object.keys(changes);
     } else changed = await leadSvc.applyFieldChanges(db, lead, changes, { source: "import", batchId: batch.id, occurredAt: reportTs });
     const profNew: Row = {};
-    for (const k of ["years_of_experience", "utm_source", "course_category"]) if (v[k]) profNew[k] = v[k];
+    for (const k of ["years_of_experience", "utm_source", "course_category", "sf_status"]) if (v[k]) profNew[k] = v[k];
     if (v.next_activity_date) profNew.next_activity_date = (v.next_activity_date as Date).toISOString().slice(0, 10);
     const prof: Row = { ...(lead.learner_profile || {}) };
     const profChanged = Object.keys(profNew).filter(k => prof[k] !== profNew[k]);

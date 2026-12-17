@@ -5,7 +5,8 @@ import { audit, currentUser, leadScope } from "../auth";
 import { getConfig } from "../config";
 import { Db, Row, iso } from "../db";
 import { HttpError, Router, V, intParam, readJson } from "../http";
-import { FIELDS, NO_TRANSCRIPT_RE, normHeader } from "../ingest/normalise";
+import { FIELDS, NO_TRANSCRIPT_RE, classifyOutcome, normHeader, parseDt, parseDuration } from "../ingest/normalise";
+import { updateContactMarkers } from "../services/leads";
 import { decodeCsv, parseCsvRows } from "../ingest/table";
 import { addTranscript, markRetrieval } from "../services/conversations";
 import { DIALER_ID_RE, dialerLink } from "./leads";
@@ -16,7 +17,8 @@ const RC_FULL = /^rc\d{6,}$/i;
 const NO_TX = "\x00NO_TRANSCRIPT:";
 
 /** A line-per-row transcript CSV (Conversation Name, Timestamp, Speaker, Text…) -> {rc id: transcript}. */
-export function csvTranscripts(text: string): Map<string, string> {
+export type CallMeta = { call_datetime: string; duration: string };
+export function csvTranscripts(text: string, meta?: Map<string, CallMeta>): Map<string, string> {
   const all = parseCsvRows(text).filter(r => r.length);
   const res = new Map<string, string>();
   if (all.length < 2) return res;
@@ -25,13 +27,14 @@ export function csvTranscripts(text: string): Map<string, string> {
   head.forEach((h, i) => { if (h && !hdr.has(normHeader(h))) hdr.set(normHeader(h), i); });
   const pick = (f: string) => { for (const x of [f.replace(/_/g, ""), ...FIELDS[f]]) if (hdr.has(x)) return hdr.get(x)!; return -1; };
   const cc = pick("conversation_name"), tc = pick("transcript_text"), sc = pick("transcript_speaker"), tm = pick("transcript_time"),
-    stc = pick("transcript_status_raw");
+    stc = pick("transcript_status_raw"), dc = pick("call_datetime"), du = pick("call_duration");
   if (cc < 0 || tc < 0) return res;
   const lines = new Map<string, string[]>(), status = new Map<string, string>();
   const cell = (r: string[], i: number) => (i >= 0 ? (r[i] ?? "").trim() : "");
   for (const r of all.slice(1)) {
     const rc = cell(r, cc), line = cell(r, tc), st = cell(r, stc);
     if (!RC_FULL.test(rc)) continue;
+    if (meta && !meta.has(rc)) meta.set(rc, { call_datetime: cell(r, dc), duration: cell(r, du) });
     if (st && !line && NO_TRANSCRIPT_RE.test(st) && !status.has(rc)) status.set(rc, st);
     if (line) {
       const who = cell(r, sc), at = cell(r, tm);
@@ -67,6 +70,28 @@ async function loadCalls(db: Db, user: Row, ids: string[]): Promise<Map<string, 
   }
   for (const t of txs) db.memo.get("tx:" + t.conversation_id)?.add(t.h);
   return out;
+}
+
+/** Transcript Fetcher files carry the call's date/time and duration, which the Salesforce report lacks. */
+async function applyMeta(db: Db, calls: Map<string, [Row, Row]>, meta: Map<string, CallMeta>) {
+  const cfg = await getConfig(db);
+  const tcfg = { ...cfg, date_order: cfg.transcript_date_order || "MDY" };  // dialer exports are US-formatted
+  for (const [rc, m] of meta) {
+    const hit = calls.get(rc.toLowerCase());
+    if (!hit) continue;
+    const [c, lead] = hit;
+    let when: Date | null = null, dur: number | null = null;
+    try { when = parseDt(m.call_datetime, tcfg); } catch { /* keep what we have */ }
+    try { dur = parseDuration(m.duration); } catch { /* keep what we have */ }
+    const upd: Row = {};
+    if (when && !c.occurred_at) upd.occurred_at = when;
+    if (dur !== null && c.duration_seconds == null) {
+      upd.duration_seconds = dur;
+      if (!c.outcome) upd.is_connected = classifyOutcome(null, dur, cfg)[1];
+    }
+    if (Object.keys(upd).length) await db.update("conversations", c, upd);
+    if (upd.occurred_at) await updateContactMarkers(db, lead, upd.occurred_at, !!c.is_connected, c.outcome);
+  }
 }
 
 const UNMATCHED = "No call with this ID in your leads (import the report first)";
@@ -131,13 +156,14 @@ export function transcriptRoutes(r: Router, db: Db) {
     if (files.length > MAX_FILES) throw new HttpError(413, `At most ${MAX_FILES} files per upload`);
     // parse everything first, then load all named calls at once
     type Item = { file: string; rc?: string; text?: string; none?: string; res?: Row };
+    const meta = new Map<string, CallMeta>();
     const items: Item[] = [];
     for (const f of files) {
       if (!TRANSCRIPT_EXT.some(e => f.name.toLowerCase().endsWith(e))) { items.push({ file: f.name, res: { result: "rejected", detail: "Use .txt, .vtt, .srt, .csv, .json or .md" } }); continue; }
       if (f.size > MAX_BYTES || f.text === null) { items.push({ file: f.name, res: { result: "rejected", detail: "File larger than 2 MB" } }); continue; }
       const text = f.text;
       if (f.name.toLowerCase().endsWith(".csv")) {
-        const grouped = csvTranscripts(text);
+        const grouped = csvTranscripts(text, meta);
         if (grouped.size) {
           for (const [rc, body] of grouped) items.push(body.startsWith(NO_TX) ? { file: `${f.name} · ${rc}`, rc, none: body.slice(NO_TX.length) }
             : { file: `${f.name} · ${rc}`, rc, text: body });
@@ -149,6 +175,7 @@ export function transcriptRoutes(r: Router, db: Db) {
       items.push({ file: f.name, rc: m[1], text });
     }
     const calls = await loadCalls(db, user, items.filter(i => i.rc).map(i => i.rc!));
+    if (meta.size) await applyMeta(db, calls, meta);
     const results: Row[] = [];
     for (const it of items) {
       const res = it.res ?? (it.none !== undefined ? await markNone(db, calls, it.rc!, it.none) : await attach(db, user, calls, it.rc!, it.text!, "file_upload"));

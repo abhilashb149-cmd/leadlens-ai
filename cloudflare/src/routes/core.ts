@@ -12,7 +12,7 @@ const MAX_FAILS = 5, WINDOW = 900;
 const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 
 export const userOut = (u: Row) => ({ id: u.id, email: u.email, full_name: u.full_name, role: u.role, is_active: !!u.is_active,
-  sf_user_name: u.sf_user_name ?? null, last_login_at: iso(u.last_login_at) });
+  sf_user_name: u.sf_user_name ?? null, last_login_at: iso(u.last_login_at), must_change_password: !!u.must_change_password });
 
 export function coreRoutes(r: Router, db: Db) {
   r.get("/api/health", async () => ({ status: "ok", time: now().toISOString() }));
@@ -49,7 +49,8 @@ export function coreRoutes(r: Router, db: Db) {
     const user = await currentUser(db, req);
     const { v } = new V(await readJson(req)).str("current_password", { req: true }).str("new_password", { req: true, min: 10, max: 200 }).done();
     if (!(await verifyPassword(v.current_password, user.password_hash))) throw new HttpError(400, "Current password is incorrect");
-    await db.update("users", user, { password_hash: await hashPassword(v.new_password) });
+    if (v.new_password === v.current_password) throw new HttpError(400, "Choose a new password that differs from the current one");
+    await db.update("users", user, { password_hash: await hashPassword(v.new_password), must_change_password: false });
     await audit(db, user.id, "password_changed", "user", user.id);
     return { ok: true };
   });
@@ -68,7 +69,7 @@ export function coreRoutes(r: Router, db: Db) {
     const email = v.email.trim().toLowerCase();
     if (await db.scalar("SELECT id FROM users WHERE email = ?", email)) throw new HttpError(409, "A user with this email already exists");
     const u = await db.insert("users", { email, full_name: v.full_name.trim(), role: "ism", password_hash: await hashPassword(v.password),
-      sf_user_name: (v.sf_user_name || "").trim() || null });
+      must_change_password: true, sf_user_name: (v.sf_user_name || "").trim() || null });
     await audit(db, admin.id, "user_created", "user", u.id, { email, role: "ism" });
     return userOut(u);
   }, 201);
@@ -84,6 +85,7 @@ export function coreRoutes(r: Router, db: Db) {
     const upd: Row = {};
     if ("password" in changes) {
       upd.password_hash = await hashPassword(changes.password);
+      upd.must_change_password = u.id !== admin.id;  // a temporary password issued by the Admin
       changes.password = "reset";
     }
     for (const [k, val] of Object.entries(changes)) if (k !== "password") upd[k] = val;
