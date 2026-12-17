@@ -59,6 +59,8 @@ export class Db {
   private nextIds: Record<string, number> | null = null;
   /** Rows inserted in this request but not yet committed (for in-request duplicate checks). */
   pending: Record<string, Row[]> = {};
+  /** Per-request lookup cache filled in bulk by batch jobs (imports) so services skip per-row queries. */
+  memo = new Map<string, any>();
 
   constructor(public d1: D1Database) {}
 
@@ -161,6 +163,9 @@ export class Db {
   exec(sql: string, ...args: unknown[]) {
     this.writes.push(this.d1.prepare(sql).bind(...args.map(bindable)));
   }
+
+  /** Drop queued writes (a dry run, or a failed unit of work). */
+  discard() { this.writes = []; this.pending = {}; this.memo.clear(); }
 
   /** Commit queued writes atomically (one D1 batch = one query). */
   async commit() {

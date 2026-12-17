@@ -19,8 +19,12 @@ export async function storeFacts(db: Db, lead: Row, conv: Row | null, text: stri
   let n = 0;
   const facts = extractFacts(text, evidenceSource);
   if (!facts.length) return 0;
-  const seen = new Set<string>((await db.raw("SELECT content_sha256 AS h FROM lead_facts WHERE lead_id = ? AND content_sha256 IS NOT NULL", lead.id)).map(r => r.h));
-  for (const p of db.pending.lead_facts || []) if (p.lead_id === lead.id && p.content_sha256) seen.add(p.content_sha256);
+  let seen: Set<string> | undefined = db.memo.get("facts:" + lead.id);
+  if (!seen) {
+    seen = new Set<string>((await db.raw("SELECT content_sha256 AS h FROM lead_facts WHERE lead_id = ? AND content_sha256 IS NOT NULL", lead.id)).map(r => r.h));
+    for (const p of db.pending.lead_facts || []) if (p.lead_id === lead.id && p.content_sha256) seen.add(p.content_sha256);
+    db.memo.set("facts:" + lead.id, seen);
+  }
   for (const f of facts) {
     const h = await sha(lead.id, f.fact_type, f.evidence_quote);
     if (seen.has(h)) continue;
@@ -43,8 +47,10 @@ export async function addTranscript(db: Db, conv: Row, lead: Row, content: strin
   const c = pyStrip(content || "");
   if (!c) return false;
   const h = await sha(c);
-  if ((db.pending.transcripts || []).some(t => t.conversation_id === conv.id && t.content_sha256 === h)
-      || await db.scalar("SELECT id FROM transcripts WHERE conversation_id = ? AND content_sha256 = ?", conv.id, h)) return false;
+  const memo: Set<string> | undefined = db.memo.get("tx:" + conv.id);
+  if (memo ? memo.has(h) : ((db.pending.transcripts || []).some(t => t.conversation_id === conv.id && t.content_sha256 === h)
+      || await db.scalar("SELECT id FROM transcripts WHERE conversation_id = ? AND content_sha256 = ?", conv.id, h))) return false;
+  memo?.add(h);
   const status = o.partial ? "PARTIAL" : "AVAILABLE";
   await db.insert("transcripts", { conversation_id: conv.id, content: c, content_sha256: h, completeness: status,
     source_type: o.sourceType, batch_id: o.batchId ?? null, created_by_id: o.actor ? o.actor.id : null });
@@ -63,8 +69,10 @@ export async function addSummary(db: Db, conv: Row, lead: Row, summary: string, 
   const sm = pyStrip(summary || "");
   if (!sm) return false;
   const h = await sha(sm);
-  if ((db.pending.conversation_summaries || []).some(t => t.conversation_id === conv.id && t.content_sha256 === h)
-      || await db.scalar("SELECT id FROM conversation_summaries WHERE conversation_id = ? AND content_sha256 = ?", conv.id, h)) return false;
+  const memo: Set<string> | undefined = db.memo.get("sm:" + conv.id);
+  if (memo ? memo.has(h) : ((db.pending.conversation_summaries || []).some(t => t.conversation_id === conv.id && t.content_sha256 === h)
+      || await db.scalar("SELECT id FROM conversation_summaries WHERE conversation_id = ? AND content_sha256 = ?", conv.id, h))) return false;
+  memo?.add(h);
   await db.insert("conversation_summaries", { conversation_id: conv.id, summary: sm, source_type: o.sourceType, content_sha256: h,
     batch_id: o.batchId ?? null, created_by_id: o.actor ? o.actor.id : null });
   await upgradeStatus(db, conv, "SUMMARY_ONLY");

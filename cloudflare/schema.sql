@@ -491,3 +491,4 @@ CREATE TABLE IF NOT EXISTS sessions (token_hash TEXT PRIMARY KEY, user_id INTEGE
 CREATE INDEX IF NOT EXISTS ix_sessions_user ON sessions(user_id);
 CREATE TABLE IF NOT EXISTS login_failures (email TEXT NOT NULL, at REAL NOT NULL);
 CREATE INDEX IF NOT EXISTS ix_login_failures ON login_failures(email, at);
+CREATE TABLE IF NOT EXISTS import_staged_rows (batch_id INTEGER NOT NULL REFERENCES import_batches(id), row_number INTEGER NOT NULL, raw TEXT NOT NULL, PRIMARY KEY (batch_id, row_number));

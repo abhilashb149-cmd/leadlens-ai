@@ -142,30 +142,50 @@ export async function extendHold(db: Db, lead: Row, newDate: string, reason: str
 
 export const money = (v: unknown) => (v === null || v === undefined ? null : Number(v).toFixed(2));
 
+export const HANDOVER_SQL = (where: string) => [
+  ["follow_up_promises", `SELECT * FROM follow_up_promises WHERE ${where} AND status = 'open' ORDER BY id`],
+  ["follow_up_tasks", `SELECT * FROM follow_up_tasks WHERE ${where} AND status = 'open' ORDER BY id`],
+  ["commercial_quotes", `SELECT * FROM commercial_quotes WHERE ${where} AND status IN ('approved','pending_approval','discussed') ORDER BY id`],
+  ["lead_facts", `SELECT * FROM lead_facts WHERE ${where} AND status = 'open' AND fact_type IN ('objection','concern','question','promise_by_ism') ORDER BY id`],
+  ["recommendations", `SELECT * FROM recommendations WHERE ${where} AND status = 'open' ORDER BY id DESC`],
+  [null, `SELECT lead_id, count(*) AS n FROM conversations WHERE ${where} GROUP BY lead_id`]] as [string | null, string][];
+
+/** Handover inputs per lead id, loaded for many leads in one round trip (used by imports via db.memo). */
+export async function preloadHandovers(db: Db, leadIds: number[]) {
+  if (!leadIds.length) return;
+  const where = `lead_id IN (SELECT value FROM json_each(?))`;
+  const res = await db.many(HANDOVER_SQL(where).map(([t, q]) => [t, q, JSON.stringify(leadIds)] as [string | null, string, string]));
+  for (const id of leadIds) {
+    const pick = (i: number) => res[i].filter(r => r.lead_id === id);
+    db.memo.set("handover:" + id, { promises: pick(0), tasks: pick(1), quotes: pick(2), concerns: pick(3), rec: pick(4)[0] ?? null,
+      convCount: Number(pick(5)[0]?.n || 0), countedConvIds: new Set<number>() });
+  }
+}
+
 export async function buildHandover(db: Db, lead: Row): Promise<Row> {
-  const [promises, tasks, quotes, concerns, recs, cc] = await db.many([
-    ["follow_up_promises", "SELECT * FROM follow_up_promises WHERE lead_id = ? AND status = 'open' ORDER BY id", lead.id],
-    ["follow_up_tasks", "SELECT * FROM follow_up_tasks WHERE lead_id = ? AND status = 'open' ORDER BY id", lead.id],
-    ["commercial_quotes", "SELECT * FROM commercial_quotes WHERE lead_id = ? AND status IN ('approved','pending_approval','discussed') ORDER BY id", lead.id],
-    ["lead_facts", "SELECT * FROM lead_facts WHERE lead_id = ? AND status = 'open' AND fact_type IN ('objection','concern','question','promise_by_ism') ORDER BY id", lead.id],
-    ["recommendations", "SELECT * FROM recommendations WHERE lead_id = ? AND status = 'open' ORDER BY id DESC LIMIT 1", lead.id],
-    [null, "SELECT count(*) AS n FROM conversations WHERE lead_id = ?", lead.id]]);
-  const rec = recs[0] ?? null, convCount = cc[0].n;
+  let p = db.memo.get("handover:" + lead.id);
+  if (!p) {
+    const res = await db.many(HANDOVER_SQL("lead_id = ?").map(([t, q]) => [t, q, lead.id] as [string | null, string, number]));
+    p = { promises: res[0], tasks: res[1], quotes: res[2], concerns: res[3], rec: res[4][0] ?? null, convCount: Number(res[5][0]?.n || 0) };
+  } else {
+    // conversations added earlier in this request are part of the record too
+    p = { ...p, convCount: p.convCount + (db.pending.conversations || []).filter(c => c.lead_id === lead.id).length };
+  }
   return {
-    stage: lead.stage, conversations_on_record: convCount,
-    open_promises: promises.map(p => ({ id: p.id, text: p.promise_text, promised_for: s(p.promised_for) })),
-    open_tasks: tasks.map(t => ({ id: t.id, title: t.title, due_at: s(t.due_at) })),
-    offers: quotes.map(q => ({ id: q.id, sku: q.sku, amount: money(q.amount), currency: q.currency,
+    stage: lead.stage, conversations_on_record: p.convCount,
+    open_promises: p.promises.map((x: Row) => ({ id: x.id, text: x.promise_text, promised_for: s(x.promised_for) })),
+    open_tasks: p.tasks.map((t: Row) => ({ id: t.id, title: t.title, due_at: s(t.due_at) })),
+    offers: p.quotes.map((q: Row) => ({ id: q.id, sku: q.sku, amount: money(q.amount), currency: q.currency,
       discount_pct: q.discount_pct === null ? null : money(q.discount_pct), status: q.status })),
-    open_concerns: concerns.map(f => ({ id: f.id, type: f.fact_type, value: f.value })),
-    recommended_next_action: rec ? { title: rec.title, why: rec.why } : null,
+    open_concerns: p.concerns.map((f: Row) => ({ id: f.id, type: f.fact_type, value: f.value })),
+    recommended_next_action: p.rec ? { title: p.rec.title, why: p.rec.why } : null,
     no_contact: lead.no_contact,
   };
 }
 
 export async function notify(db: Db, userId: number, leadId: number | null, kind: string, message: string, dedupeKey: string) {
   if ((db.pending.notifications || []).some(n => n.dedupe_key === dedupeKey)
-      || await db.scalar("SELECT id FROM notifications WHERE dedupe_key = ?", dedupeKey)) return;
+      || (!(db.memo.get("notify:fresh-assign") && dedupeKey.startsWith("assign:")) && await db.scalar("SELECT id FROM notifications WHERE dedupe_key = ?", dedupeKey))) return;
   await db.insert("notifications", { user_id: userId, lead_id: leadId, kind, message, dedupe_key: dedupeKey });
 }
 

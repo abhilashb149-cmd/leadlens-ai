@@ -4,9 +4,11 @@ import { Db, QueryLimitError } from "./db";
 import { HttpError, Router, errorResponse, json } from "./http";
 import { coreRoutes } from "./routes/core";
 import { followupRoutes } from "./routes/followups";
+import { importRoutes } from "./routes/imports";
 import { intelRoutes } from "./routes/intel";
 import { leadRoutes } from "./routes/leads";
 import { testRoutes } from "./routes/testing";
+import { transcriptRoutes } from "./routes/transcripts";
 
 export async function handleApi(req: Request, env: Env): Promise<Response> {
   const len = Number(req.headers.get("Content-Length") || 0);
@@ -19,6 +21,8 @@ export async function handleApi(req: Request, env: Env): Promise<Response> {
     leadRoutes(r, db);
     followupRoutes(r, db);
     intelRoutes(r, db);
+    importRoutes(r, db);
+    transcriptRoutes(r, db);
     if (env.LEADLENS_TEST_MODE === "1") testRoutes(r, db);  // local test runs only; never set in deployed envs
     try {
       const rq = new Request(req.url, { method: req.method, headers: req.headers, body });

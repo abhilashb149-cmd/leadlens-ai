@@ -1,5 +1,5 @@
 // Country-specific calling-hour checks (mirror of backend/app/services/calling_hours.py). Uses Intl time zones.
-import { Row } from "../db";
+type Row = Record<string, any>;
 
 const WD: Record<string, number> = { Mon: 0, Tue: 1, Wed: 2, Thu: 3, Fri: 4, Sat: 5, Sun: 6 };
 const fmtCache = new Map<string, Intl.DateTimeFormat>();
@@ -26,9 +26,9 @@ export function localIso(l: Local): string {
 }
 
 /** The instant at local wall-clock y-mo-d h:mi in tz. */
-function zonedInstant(y: number, mo: number, d: number, h: number, mi: number, tz: string): Date {
-  let t = Date.UTC(y, mo - 1, d, h, mi);
-  for (let i = 0; i < 2; i++) t = Date.UTC(y, mo - 1, d, h, mi) - localParts(new Date(t), tz).offsetMin * 60000;
+export function zonedInstant(y: number, mo: number, d: number, h: number, mi: number, tz: string, sec = 0): Date {
+  let t = Date.UTC(y, mo - 1, d, h, mi, sec);
+  for (let i = 0; i < 2; i++) t = Date.UTC(y, mo - 1, d, h, mi, sec) - localParts(new Date(t), tz).offsetMin * 60000;
   return new Date(t);
 }
 

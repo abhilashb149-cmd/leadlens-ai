@@ -69,6 +69,9 @@ out.append("CREATE TABLE IF NOT EXISTS sessions (token_hash TEXT PRIMARY KEY, us
 out.append("CREATE INDEX IF NOT EXISTS ix_sessions_user ON sessions(user_id);")
 out.append("CREATE TABLE IF NOT EXISTS login_failures (email TEXT NOT NULL, at REAL NOT NULL);")
 out.append("CREATE INDEX IF NOT EXISTS ix_login_failures ON login_failures(email, at);")
+# uploaded report rows (the original file stays reconstructible from these; no file storage needed)
+out.append("CREATE TABLE IF NOT EXISTS import_staged_rows (batch_id INTEGER NOT NULL REFERENCES import_batches(id),"
+           " row_number INTEGER NOT NULL, raw TEXT NOT NULL, PRIMARY KEY (batch_id, row_number));")
 cf = os.path.join(ROOT, "cloudflare")
 open(os.path.join(cf, "schema.sql"), "w").write("\n".join(out) + "\n")
 open(os.path.join(cf, "src", "model.json"), "w").write(json.dumps({"columns": cols, "defaults": defaults, "onupdate": onupdate}, indent=1, sort_keys=True, default=str) + "\n")
