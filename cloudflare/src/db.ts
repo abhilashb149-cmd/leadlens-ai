@@ -1,5 +1,9 @@
-// Thin D1 data layer. Mirrors the SQLAlchemy models (generated model.json): converts datetimes, JSON and
-// booleans at the boundary, fills column defaults on insert and keeps updated_at current.
+// D1 data layer with a unit of work, shaped by the Cloudflare free-plan limits:
+//  - at most 50 D1 queries per request, but a db.batch() counts as ONE query;
+//  - so every write in a request is queued and committed in one atomic batch at the end (like a
+//    SQLAlchemy commit; an error before commit discards them, like a rollback);
+//  - new row ids are allocated up front (one batched MAX(id) read), so code can use them immediately.
+// Converts datetimes, JSON and booleans at the boundary and fills column defaults (generated model.json).
 import model from "./model.json";
 
 export type Row = Record<string, any>;
@@ -7,6 +11,7 @@ type Kind = "datetime" | "json" | "bool" | "number" | "int" | "text";
 const COLS = model.columns as Record<string, Record<string, Kind>>;
 const DEFAULTS = model.defaults as Record<string, Record<string, unknown>>;
 const ONUPDATE = model.onupdate as Record<string, string[]>;
+export const QUERY_LIMIT = 50;
 
 export const now = () => new Date();
 export const newUid = () => crypto.randomUUID().replace(/-/g, "");
@@ -23,9 +28,10 @@ export function parseDt(v: unknown): Date | null {
   return isNaN(d.getTime()) ? null : d;
 }
 
+const bindable = (a: unknown) => a instanceof Date ? a.toISOString() : typeof a === "boolean" ? (a ? 1 : 0) : a === undefined ? null : a;
+
 function enc(kind: Kind | undefined, v: any): any {
-  if (v === undefined) return null;
-  if (v === null) return null;
+  if (v === undefined || v === null) return null;
   switch (kind) {
     case "datetime": return v instanceof Date ? v.toISOString() : parseDt(v)?.toISOString() ?? null;
     case "json": return JSON.stringify(v);
@@ -45,8 +51,21 @@ function dec(kind: Kind | undefined, v: any): any {
   }
 }
 
+export class QueryLimitError extends Error {}
+
 export class Db {
+  queries = 0;
+  private writes: D1PreparedStatement[] = [];
+  private nextIds: Record<string, number> | null = null;
+  /** Rows inserted in this request but not yet committed (for in-request duplicate checks). */
+  pending: Record<string, Row[]> = {};
+
   constructor(public d1: D1Database) {}
+
+  private count(n = 1) {
+    this.queries += n;
+    if (this.queries > QUERY_LIMIT) throw new QueryLimitError(`More than ${QUERY_LIMIT} D1 queries in one request`);
+  }
 
   decode(table: string, row: Row | null): Row | null {
     if (!row) return null;
@@ -58,8 +77,21 @@ export class Db {
 
   /** SELECT returning rows of `table` (decoded). */
   async all(table: string, sql: string, ...args: unknown[]): Promise<Row[]> {
-    const { results } = await this.d1.prepare(sql).bind(...args.map(a => a instanceof Date ? a.toISOString() : a)).all();
+    this.count();
+    const { results } = await this.d1.prepare(sql).bind(...args.map(bindable)).all();
     return (results as Row[]).map(r => this.decode(table, r)!);
+  }
+
+  /** Several SELECTs in one round trip (counts as one query). Each item: [table|null, sql, ...args]. */
+  async many(items: [string | null, string, ...unknown[]][]): Promise<Row[][]> {
+    if (!items.length) return [];
+    this.count();
+    const res = await this.d1.batch(items.map(([, sql, ...args]) => this.d1.prepare(sql).bind(...args.map(bindable))));
+    return res.map((r, i) => {
+      const t = items[i][0];
+      const rows = (r.results || []) as Row[];
+      return t ? rows.map(x => this.decode(t, x)!) : rows;
+    });
   }
 
   async first(table: string, sql: string, ...args: unknown[]): Promise<Row | null> {
@@ -68,7 +100,8 @@ export class Db {
 
   /** Raw query (no decoding) — counts, aggregates. */
   async raw(sql: string, ...args: unknown[]): Promise<Row[]> {
-    const { results } = await this.d1.prepare(sql).bind(...args.map(a => a instanceof Date ? a.toISOString() : typeof a === "boolean" ? (a ? 1 : 0) : a)).all();
+    this.count();
+    const { results } = await this.d1.prepare(sql).bind(...args.map(bindable)).all();
     return results as Row[];
   }
 
@@ -79,7 +112,18 @@ export class Db {
 
   async get(table: string, id: unknown, key = "id"): Promise<Row | null> {
     if (id === null || id === undefined) return null;
+    const p = (this.pending[table] || []).find(r => r[key] === id);
+    if (p) return p;
     return this.first(table, `SELECT * FROM ${table} WHERE ${key} = ?`, id);
+  }
+
+  private async allocId(table: string): Promise<number> {
+    if (!this.nextIds) {
+      const tables = Object.keys(COLS).filter(t => COLS[t].id === "int");
+      const res = await this.many(tables.map(t => [null, `SELECT COALESCE(MAX(id), 0) AS m FROM ${t}`] as [null, string]));
+      this.nextIds = Object.fromEntries(tables.map((t, i) => [t, Number(res[i][0].m) + 1]));
+    }
+    return this.nextIds[table]++;
   }
 
   async insert(table: string, obj: Row): Promise<Row> {
@@ -90,29 +134,42 @@ export class Db {
       full[k] = d === "$now" ? t : d === "$uid" ? newUid() : (typeof d === "object" && d !== null ? structuredClone(d) : d);
     }
     for (const [k, v] of Object.entries(obj)) if (v !== undefined) full[k] = v;
+    if (cols.id === "int" && (full.id === undefined || full.id === null)) full.id = await this.allocId(table);
+    for (const k of Object.keys(cols)) if (!(k in full)) full[k] = null;
     const keys = Object.keys(full).filter(k => k in cols);
-    const sql = `INSERT INTO ${table} (${keys.map(k => `"${k}"`).join(",")}) VALUES (${keys.map(() => "?").join(",")}) RETURNING *`;
-    const r = await this.d1.prepare(sql).bind(...keys.map(k => enc(cols[k], full[k]))).first();
-    const row = this.decode(table, r as Row)!;
-    Object.assign(obj, row);
+    this.writes.push(this.d1.prepare(`INSERT INTO ${table} (${keys.map(k => `"${k}"`).join(",")}) VALUES (${keys.map(() => "?").join(",")})`)
+      .bind(...keys.map(k => enc(cols[k], full[k]))));
+    Object.assign(obj, full);
+    (this.pending[table] ||= []).push(obj);
     return obj;
   }
 
-  /** Update columns on an existing row object (mutates it, like an ORM). */
+  /** Update columns on an existing row object (mutates it, like an ORM). Queued until commit. */
   async update(table: string, row: Row, changes: Row, key = "id"): Promise<Row> {
     const cols = COLS[table];
     const ch: Row = { ...changes };
     if (Object.keys(ch).length === 0) return row;
     for (const c of ONUPDATE[table] || []) if (!(c in ch)) ch[c] = now();
     const keys = Object.keys(ch).filter(k => k in cols);
-    await this.d1.prepare(`UPDATE ${table} SET ${keys.map(k => `"${k}" = ?`).join(", ")} WHERE ${key} = ?`)
-      .bind(...keys.map(k => enc(cols[k], ch[k])), row[key]).run();
+    this.writes.push(this.d1.prepare(`UPDATE ${table} SET ${keys.map(k => `"${k}" = ?`).join(", ")} WHERE ${key} = ?`)
+      .bind(...keys.map(k => enc(cols[k], ch[k])), row[key]));
     Object.assign(row, ch);
     return row;
   }
 
-  async exec(sql: string, ...args: unknown[]) {
-    return this.d1.prepare(sql).bind(...args).run();
+  /** Queue a raw write statement (DELETE/INSERT on helper tables). */
+  exec(sql: string, ...args: unknown[]) {
+    this.writes.push(this.d1.prepare(sql).bind(...args.map(bindable)));
+  }
+
+  /** Commit queued writes atomically (one D1 batch = one query). */
+  async commit() {
+    if (!this.writes.length) return;
+    const w = this.writes;
+    this.writes = [];
+    this.count();
+    await this.d1.batch(w);
+    this.pending = {};
   }
 }
 

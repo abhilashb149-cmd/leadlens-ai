@@ -33,10 +33,23 @@ export function dialerLink(name: string | null, cfg: Row): string | null {
   return tpl.replace("{name}", name.toLowerCase());
 }
 
-export async function convOut(db: Db, c: Row, cfg: Row, full = true): Promise<Row> {
-  const tx = await db.all("transcripts", "SELECT * FROM transcripts WHERE conversation_id = ? ORDER BY id", c.id);
-  const sm = await db.all("conversation_summaries", "SELECT * FROM conversation_summaries WHERE conversation_id = ? ORDER BY id", c.id);
-  const src = await db.all("conversation_sources", "SELECT * FROM conversation_sources WHERE conversation_id = ? ORDER BY id", c.id);
+/** Transcripts, summaries and sources for many conversations in one round trip. */
+export async function convChildren(db: Db, ids: number[]): Promise<Map<number, [Row[], Row[], Row[]]>> {
+  const m = new Map<number, [Row[], Row[], Row[]]>(ids.map(i => [i, [[], [], []]]));
+  if (!ids.length) return m;
+  const j = JSON.stringify(ids);
+  const res = await db.many([
+    ["transcripts", "SELECT * FROM transcripts WHERE conversation_id IN (SELECT value FROM json_each(?)) ORDER BY id", j],
+    ["conversation_summaries", "SELECT * FROM conversation_summaries WHERE conversation_id IN (SELECT value FROM json_each(?)) ORDER BY id", j],
+    ["conversation_sources", "SELECT * FROM conversation_sources WHERE conversation_id IN (SELECT value FROM json_each(?)) ORDER BY id", j]]);
+  res.forEach((rows, k) => rows.forEach(r => m.get(r.conversation_id)?.[k].push(r)));
+  for (const k of ["transcripts", "conversation_summaries", "conversation_sources"] as const)
+    for (const r of db.pending[k] || []) { const e = m.get(r.conversation_id); if (e) e[k === "transcripts" ? 0 : k === "conversation_summaries" ? 1 : 2].push(r); }
+  return m;
+}
+
+export async function convOut(db: Db, c: Row, cfg: Row, full = true, pre?: [Row[], Row[], Row[]]): Promise<Row> {
+  const [tx, sm, src] = pre ?? (await convChildren(db, [c.id])).get(c.id)!;
   return {
     id: c.id, channel: c.channel, conversation_name: c.conversation_name, sf_record_id: c.sf_record_id,
     dialer_url: dialerLink(c.conversation_name, cfg), original_url: c.original_url, normalized_url: c.normalized_url,
@@ -266,7 +279,8 @@ export function leadRoutes(r: Router, db: Db) {
     const lead = await getLeadForUser(db, intParam(params.id, "lead_id"), user);
     const cfg = await getConfig(db);
     const rows = await db.all("conversations", "SELECT * FROM conversations WHERE lead_id = ? ORDER BY occurred_at IS NULL, occurred_at DESC", lead.id);
-    return Promise.all(rows.map(c => convOut(db, c, cfg)));
+    const kids = await convChildren(db, rows.map(c => c.id));
+    return Promise.all(rows.map(c => convOut(db, c, cfg, true, kids.get(c.id))));
   });
 
   r.post("/api/leads/{id}/conversations", async ({ req, params }) => {

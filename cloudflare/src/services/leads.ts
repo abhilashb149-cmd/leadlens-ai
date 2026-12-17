@@ -143,12 +143,14 @@ export async function extendHold(db: Db, lead: Row, newDate: string, reason: str
 export const money = (v: unknown) => (v === null || v === undefined ? null : Number(v).toFixed(2));
 
 export async function buildHandover(db: Db, lead: Row): Promise<Row> {
-  const promises = await db.all("follow_up_promises", "SELECT * FROM follow_up_promises WHERE lead_id = ? AND status = 'open' ORDER BY id", lead.id);
-  const tasks = await db.all("follow_up_tasks", "SELECT * FROM follow_up_tasks WHERE lead_id = ? AND status = 'open' ORDER BY id", lead.id);
-  const quotes = await db.all("commercial_quotes", "SELECT * FROM commercial_quotes WHERE lead_id = ? AND status IN ('approved','pending_approval','discussed') ORDER BY id", lead.id);
-  const concerns = await db.all("lead_facts", "SELECT * FROM lead_facts WHERE lead_id = ? AND status = 'open' AND fact_type IN ('objection','concern','question','promise_by_ism') ORDER BY id", lead.id);
-  const rec = await db.first("recommendations", "SELECT * FROM recommendations WHERE lead_id = ? AND status = 'open' ORDER BY id DESC LIMIT 1", lead.id);
-  const convCount = await db.scalar("SELECT count(*) FROM conversations WHERE lead_id = ?", lead.id);
+  const [promises, tasks, quotes, concerns, recs, cc] = await db.many([
+    ["follow_up_promises", "SELECT * FROM follow_up_promises WHERE lead_id = ? AND status = 'open' ORDER BY id", lead.id],
+    ["follow_up_tasks", "SELECT * FROM follow_up_tasks WHERE lead_id = ? AND status = 'open' ORDER BY id", lead.id],
+    ["commercial_quotes", "SELECT * FROM commercial_quotes WHERE lead_id = ? AND status IN ('approved','pending_approval','discussed') ORDER BY id", lead.id],
+    ["lead_facts", "SELECT * FROM lead_facts WHERE lead_id = ? AND status = 'open' AND fact_type IN ('objection','concern','question','promise_by_ism') ORDER BY id", lead.id],
+    ["recommendations", "SELECT * FROM recommendations WHERE lead_id = ? AND status = 'open' ORDER BY id DESC LIMIT 1", lead.id],
+    [null, "SELECT count(*) AS n FROM conversations WHERE lead_id = ?", lead.id]]);
+  const rec = recs[0] ?? null, convCount = cc[0].n;
   return {
     stage: lead.stage, conversations_on_record: convCount,
     open_promises: promises.map(p => ({ id: p.id, text: p.promise_text, promised_for: s(p.promised_for) })),
@@ -162,7 +164,8 @@ export async function buildHandover(db: Db, lead: Row): Promise<Row> {
 }
 
 export async function notify(db: Db, userId: number, leadId: number | null, kind: string, message: string, dedupeKey: string) {
-  if (await db.scalar("SELECT id FROM notifications WHERE dedupe_key = ?", dedupeKey)) return;
+  if ((db.pending.notifications || []).some(n => n.dedupe_key === dedupeKey)
+      || await db.scalar("SELECT id FROM notifications WHERE dedupe_key = ?", dedupeKey)) return;
   await db.insert("notifications", { user_id: userId, lead_id: leadId, kind, message, dedupe_key: dedupeKey });
 }
 

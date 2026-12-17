@@ -28,6 +28,7 @@ export function coreRoutes(r: Router, db: Db) {
     if (!user || !user.is_active || !(await verifyPassword(v.password, user.password_hash))) {
       await db.exec("INSERT INTO login_failures (email, at) VALUES (?, ?)", key, t);
       await audit(db, user ? user.id : null, "login_failed", "user", key, undefined, ip);
+      await db.commit();  // keep the failure record although the request fails
       throw new HttpError(401, "Invalid email or password");
     }
     await db.exec("DELETE FROM login_failures WHERE email = ?", key);
