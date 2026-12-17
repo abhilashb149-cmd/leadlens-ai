@@ -518,7 +518,8 @@ def transcripts_missing(limit: int = Query(500, le=5000), user: User = Depends(c
     """Calls that have a dialer ID but no full transcript yet, newest first, with the link to open each one."""
     cfg = get_config(db)
     q = lead_scope(select(Conversation, Lead).join(Lead, Lead.id == Conversation.lead_id)
-                   .where(Conversation.transcript_status != TranscriptStatus.AVAILABLE.value,
+                   .where(Conversation.transcript_status.not_in([TranscriptStatus.AVAILABLE.value,
+                                                                  TranscriptStatus.NOT_FOUND.value]),
                           Conversation.conversation_name.is_not(None)), user)
     out = []
     for c, lead in db.execute(q.order_by(Conversation.occurred_at.desc().nullslast())).all():
@@ -548,22 +549,39 @@ def _csv_transcripts(text: str) -> dict[str, str]:
     import csv
     import io
 
-    from ..services.ingestion import FIELDS, norm_header
+    from ..services.ingestion import FIELDS, NO_TRANSCRIPT_RE, norm_header
     rows = list(csv.DictReader(io.StringIO(text)))
     if not rows:
         return {}
     hdr = {norm_header(h): h for h in rows[0].keys() if h}
     pick = lambda f: next((hdr[x] for x in [f.replace("_", "")] + FIELDS[f] if x in hdr), None)  # noqa: E731
     cc, tc, sc, tm = pick("conversation_name"), pick("transcript_text"), pick("transcript_speaker"), pick("transcript_time")
+    stc = pick("transcript_status_raw")
+    status: dict[str, str] = {}
     if not (cc and tc):
         return {}
     out: dict[str, list[str]] = {}
     for r in rows:
         rc, line = (r.get(cc) or "").strip(), (r.get(tc) or "").strip()
+        st = (r.get(stc) or "").strip() if stc else ""
+        if DIALER_ID_RE.fullmatch(rc) and st and not line and NO_TRANSCRIPT_RE.search(st):
+            status.setdefault(rc, st)
         if DIALER_ID_RE.fullmatch(rc) and line:
             who, at = (r.get(sc) or "").strip() if sc else "", (r.get(tm) or "").strip() if tm else ""
             out.setdefault(rc, []).append(f"{'[' + at + '] ' if at else ''}{who + ': ' if who else ''}{line}")
-    return {k: "\n".join(v) for k, v in out.items()}
+    res = {k: "\n".join(v) for k, v in out.items()}
+    res.update({k: "\x00NO_TRANSCRIPT:" + st for k, st in status.items() if k not in res})
+    return res
+
+
+def _mark_no_transcript(db, user, rc: str, reason: str) -> dict:
+    c = db.scalar(lead_scope(select(Conversation).join(Lead, Lead.id == Conversation.lead_id)
+                             .where(func.lower(Conversation.conversation_name) == rc.lower()), user))
+    if c is None:
+        return {"id": rc, "result": "unmatched", "detail": "No call with this ID in your leads (import the report first)"}
+    if c.transcript_status != TranscriptStatus.AVAILABLE.value:
+        mark_retrieval(db, c, TranscriptStatus.NOT_FOUND.value, "dialer_export", f"Dialer: {reason[:120]}")
+    return {"id": rc, "result": "no_transcript", "detail": reason[:120], "conversation_id": c.id, "lead_id": c.lead_id}
 
 
 @router.post("/transcripts/bulk")
@@ -591,7 +609,10 @@ async def transcripts_bulk(files: list[UploadFile] = File(default=[]), user: Use
             grouped = _csv_transcripts(text)
             if grouped:
                 for rc, body in grouped.items():
-                    results.append({"file": f"{name} · {rc}", **_attach_by_dialer_id(db, user, rc, body, "file_upload")})
+                    if body.startswith("\x00NO_TRANSCRIPT:"):
+                        results.append({"file": f"{name} · {rc}", **_mark_no_transcript(db, user, rc, body[15:])})
+                    else:
+                        results.append({"file": f"{name} · {rc}", **_attach_by_dialer_id(db, user, rc, body, "file_upload")})
                 continue
         m = DIALER_ID_RE.search(name) or DIALER_ID_RE.search(text[:4000])
         if not m or not text.strip():

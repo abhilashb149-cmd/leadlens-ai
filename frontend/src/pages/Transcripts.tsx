@@ -5,7 +5,7 @@ import { Badge, Card, Err, useAction, useAsync } from "../components/ui";
 
 function Results({ rows }: { rows: any[] }) {
   if (!rows.length) return null;
-  const tone = (r: string) => (r === "added" ? "ok" : r === "already_stored" ? "neutral" : "bad") as any;
+  const tone = (r: string) => (r === "added" ? "ok" : r === "already_stored" || r === "no_transcript" ? "neutral" : "bad") as any;
   return <table><thead><tr><th>File / call</th><th>Result</th><th>Detail</th></tr></thead>
     <tbody>{rows.map((r, i) => <tr key={i}><td>{r.file || r.id}</td><td><Badge tone={tone(r.result)}>{r.result.replace("_", " ")}</Badge></td>
       <td className="small">{r.detail || (r.lead_id ? <Link to={`/leads/${r.lead_id}`}>Open lead</Link> : "")}</td></tr>)}</tbody></table>;

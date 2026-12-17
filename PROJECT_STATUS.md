@@ -4,7 +4,7 @@ _Last updated: 2026-12-16 · Version 1.0.0 (first complete build)_
 
 ## How to resume
 1. Read this file, then only the files for the task at hand (module map in `docs/ARCHITECTURE.md`).
-2. Backend: `cd backend && pytest -q` (65 tests, ~12 s). Frontend: `cd frontend && npm run build`.
+2. Backend: `cd backend && pytest -q` (66 tests, ~12 s). Frontend: `cd frontend && npm run build`.
 3. Browser smoke test: run API + `npm run dev`, `python -m app.cli seed-demo`, then `python e2e/smoke_test.py`.
 
 ## Stack decision (deviation from spec noted)
@@ -13,8 +13,8 @@ FastAPI + PostgreSQL + Alembic as specified. Frontend is **React + TypeScript bu
 ## Test status
 | Suite | Result |
 |---|---|
-| Backend pytest on SQLite | 65 passed |
-| Backend pytest on PostgreSQL 16 | 65 passed |
+| Backend pytest on SQLite | 66 passed |
+| Backend pytest on PostgreSQL 16 | 66 passed |
 | Alembic upgrade → downgrade → upgrade + `alembic check` (PG) | passed |
 | Frontend `tsc` + `vite build` | passed |
 | Browser E2E smoke (Chrome): admin + ISM flows, import via UI, ISM isolation, no console errors | passed |

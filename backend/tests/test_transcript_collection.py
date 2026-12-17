@@ -53,3 +53,18 @@ def test_bulk_drop_multi_call_csv(client, admin):
     r = client.post("/api/transcripts/bulk", headers=admin,
                     files=[("files", ("revenue_export.csv", csv_text.encode(), "text/csv"))]).json()["results"]
     assert [x["result"] for x in r] == ["added", "added"]
+
+
+def test_not_recorded_calls_leave_missing_queue(client, admin):
+    _seed(client, admin)
+    hdr = "Conversation Name,Lead ID,Lead Name,Rep,Call Date/Time,Duration,Timestamp,Speaker,Text,Transcript Status\n"
+    # Data Control path: rc…01 not recorded (single row, empty text)
+    b = client.post("/api/imports", headers=admin, files={"file": ("t.csv", (
+        hdr + "rc500000001,00Q5g00000AAAAA,Ana Test,Asha R,12/15/2026 10:00am,0:20,,,,Not recorded\n").encode(), "text/csv")}).json()
+    s = run(client, admin, b)["summary"]
+    assert s["flags"].get("no_transcript_in_dialer") == 1
+    # bulk drop path: rc…02 too short to transcribe
+    r = client.post("/api/transcripts/bulk", headers=admin, files=[("files", ("x.csv", (
+        hdr + "rc500000002,00Q5g00000BBBBB,Bo Test,Ben K,12/15/2026 11:00am,0:05,,,,No transcript\n").encode(), "text/csv"))]).json()
+    assert r["results"][0]["result"] == "no_transcript"
+    assert client.get("/api/transcripts/missing", headers=admin).json()["total"] == 0

@@ -16,7 +16,7 @@ from ..intelligence.extraction import sha
 from ..models import (Conversation, ConversationSource, ImportBatch, ImportRow, Lead, Role, SourceRecord,
                       Stage, User)
 from . import leads as lead_svc
-from .conversations import add_summary, add_transcript, upgrade_status
+from .conversations import add_summary, add_transcript, mark_retrieval, upgrade_status
 from .file_parsing import parse_table, parse_table_meta, sniff_kind
 from .sf_url import SalesforceUrlError, normalise
 
@@ -70,6 +70,7 @@ FIELDS: dict[str, list[str]] = {
     "transcript_text": ["text", "linetext", "utterance", "transcripttext", "sentence"],
     "transcript_speaker": ["speaker", "speakername", "participant", "role"],
     "transcript_time": ["timestamp", "linetime", "offset", "starttime", "time"],
+    "transcript_status_raw": ["transcriptstatus", "recordingstatus"],
     "report_generated_at": ["reportgeneratedat", "reportdate", "reportgenerated", "generatedat", "asof", "reporttimestamp"],
 }
 REQUIRED = ("lead_id",)  # or, when the export has no Lead ID column, email/phone (see IDENTITY_FIELDS)
@@ -96,6 +97,7 @@ ISO_DT_RE = re.compile(r"^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}:\d{2}(?::\d{2})?)
 TEXT_DATE_RE = re.compile(r"^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})")
 DATE_FIELDS = ("assigned_at", "enquiry_date", "last_activity_at", "last_modified_at", "call_datetime",
                "report_generated_at", "activity_modified_at", "next_activity_date")
+NO_TRANSCRIPT_RE = re.compile(r"not ?recorded|no ?transcript|too ?short|unavailable|none", re.I)
 CHAT_LINE_RE = re.compile(r"^\(\d{1,2}:\d{2}(:\d{2})? ?[AP]M\)", re.I | re.M)
 AS_OF_RE = re.compile(r"\bAs of (\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(?::\d{2})?)")
 MIN_PHONE_DIGITS = 6
@@ -146,6 +148,7 @@ def group_transcript_lines(rows: list[dict], mapping: dict) -> tuple[list[dict],
     The call is identified by the conversation name/URL column; lines keep their file order."""
     key_cols = [mapping.get(f) for f in ("lead_id", "email", "phone", "conversation_name", "conversation_url")]
     tcol, scol, ccol = mapping["transcript_text"], mapping.get("transcript_speaker"), mapping.get("transcript_time")
+    stcol = mapping.get("transcript_status_raw")
     if not (mapping.get("conversation_name") or mapping.get("conversation_url")):
         raise ValueError("A transcript-lines file needs the call ID column mapped (Conversation name or URL)")
     groups: dict[tuple, dict] = {}
@@ -153,6 +156,8 @@ def group_transcript_lines(rows: list[dict], mapping: dict) -> tuple[list[dict],
         k = tuple((r.get(c) or "").strip() for c in key_cols if c)
         text = (r.get(tcol) or "").strip()
         g = groups.setdefault(k, {"row": dict(r), "lines": []})
+        if stcol and (r.get(stcol) or "").strip() and not (g["row"].get(stcol) or "").strip():
+            g["row"][stcol] = r[stcol]
         if text:
             who = (r.get(scol) or "").strip() if scol else ""
             at = (r.get(ccol) or "").strip() if ccol else ""
@@ -164,7 +169,7 @@ def group_transcript_lines(rows: list[dict], mapping: dict) -> tuple[list[dict],
         out.append(row)
     # a transcript file only adds calls to known leads: never let it rename or re-own a lead
     keep = {"lead_id", "email", "phone", "conversation_name", "conversation_url", "conversation_channel",
-            "call_datetime", "call_duration", "call_outcome", "summary", "report_generated_at"}
+            "call_datetime", "call_duration", "call_outcome", "summary", "report_generated_at", "transcript_status_raw"}
     m = {k: v for k, v in mapping.items() if k in keep}
     m["transcript"] = "__transcript__"
     return out, m
@@ -359,6 +364,10 @@ def normalise_row(raw: dict, mapping: dict, cfg: dict, batch_report_ts: datetime
             flags.append("invalid_conversation_url")
             vals["url_error"] = str(e)
     vals["transcript"] = get("transcript") or None
+    vals["no_transcript_reason"] = None
+    ts = get("transcript_status_raw")
+    if ts and not vals["transcript"] and NO_TRANSCRIPT_RE.search(ts):
+        vals["no_transcript_reason"] = ts[:120]  # e.g. "Not recorded", "No transcript" (call too short)
     vals["summary"] = get("summary") or None
     subj = clean_text(get("activity_subject"))[:255]
     if subj and not (vals["conversation_name"] or vals["sf_record"]):
@@ -667,6 +676,11 @@ def _process_row(db, batch, idx, raw, mapping, cfg, actor, batch_ts, seen_conv, 
         msgs.extend(conv_msgs)
         if "Transcript stored" in conv_msgs:
             out["conversation_updated"] = True
+        if conv is not None and v.get("no_transcript_reason") and conv.transcript_status != "AVAILABLE":
+            if conv.transcript_status != "NOT_FOUND":
+                out["conversation_updated"] = True
+            mark_retrieval(db, conv, "NOT_FOUND", "dialer_export", f"Dialer: {v['no_transcript_reason']}")
+            flags.append("no_transcript_in_dialer")
         if conv is None:
             flags.append("conversation_conflict")
         else:

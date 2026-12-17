@@ -75,7 +75,17 @@ async function demoTranscripts(files: { file: string; f: File }[]) {
       const ws = XLSX.read(text, { type: "string" }); const rows = XLSX.utils.sheet_to_json(ws.Sheets[ws.SheetNames[0]], { defval: "" }) as Any[];
       const key = rows.length ? Object.keys(rows[0]).find((h) => ["conversationname", "callid", "callname"].includes(norm(h))) : undefined;
       const tk = rows.length ? Object.keys(rows[0]).find((h) => ["text", "linetext", "utterance"].includes(norm(h))) : undefined;
-      if (key && tk) { const ids = [...new Set(rows.map((r) => String(r[key]).trim()).filter((x) => /^rc\d{6,}$/i.test(x)))]; ids.forEach((rc) => results.push({ file: `${file} · ${rc}`, ...matchRc(rc, "x") })); continue; }
+      if (key && tk) {
+        const sk = Object.keys(rows[0]).find((h) => ["transcriptstatus", "recordingstatus"].includes(norm(h)));
+        const ids = [...new Set(rows.map((r) => String(r[key]).trim()).filter((x) => /^rc\d{6,}$/i.test(x)))];
+        ids.forEach((rc) => {
+          const rs = rows.filter((r) => String(r[key]).trim() === rc); const st = sk ? String(rs.find((r) => r[sk])?.[sk] || "") : "";
+          const hasText = rs.some((r) => String(r[tk]).trim());
+          const res = matchRc(rc, "x");
+          results.push({ file: `${file} · ${rc}`, ...(res.result === "added" && !hasText && /not ?recorded|no ?transcript|too ?short/i.test(st) ? { ...res, result: "no_transcript", detail: st } : res) });
+        });
+        continue;
+      }
     }
     const m = file.match(/\b(rc\d{6,})\b/i) || text.slice(0, 4000).match(/\b(rc\d{6,})\b/i);
     results.push(m ? { file, ...matchRc(m[1], text) } : { file, result: "unmatched", detail: "No rc… call ID in the file name or text" });
