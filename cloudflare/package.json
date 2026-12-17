@@ -1,0 +1,18 @@
+{
+  "name": "leadlens-cloudflare",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "schema": "python ../scripts/gen_d1_schema.py",
+    "build:web": "cd ../frontend && npm run build && rm -rf ../cloudflare/public && cp -r dist ../cloudflare/public",
+    "typecheck": "tsc --noEmit",
+    "db:local": "wrangler d1 execute leadlens-next --local --file=schema.sql",
+    "dev": "wrangler pages dev --port 8788 --binding LEADLENS_TEST_MODE=1",
+    "test": "cd ../backend && LEADLENS_API_URL=http://127.0.0.1:8788 python -m pytest -q"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20251101.0",
+    "typescript": "^5.6.0",
+    "wrangler": "^4.0.0"
+  }
+}

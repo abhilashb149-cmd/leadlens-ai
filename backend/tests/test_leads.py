@@ -5,7 +5,7 @@ from app.models import Lead, Notification
 from app.services.app_config import DEFAULTS
 from app.services.leads import scan_tat_breaches, tat_status
 
-from .conftest import uid
+from .conftest import REMOTE, remote_sql, uid
 
 
 def mk(client, admin, owner_h=None, **kw):
@@ -100,7 +100,21 @@ def test_tat_and_attempt_vs_connection(client, admin, asha):
     assert r.json()["connected"] is True and r.json()["lead"]["first_connected_at"]
 
 
-def test_tat_breach_escalation():
+def test_tat_breach_escalation(client):
+    if REMOTE:
+        import httpx
+        asha_id = remote_sql("SELECT id FROM users WHERE email = 'asha@ll.test'")["rows"][0]["id"]
+        t = (datetime.now(timezone.utc) - timedelta(minutes=45)).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+        assert remote_sql("INSERT INTO leads (lead_uid, name, sf_lead_id, owner_id, stage, stage_changed_at, assigned_at, "
+                          "tat_breached, no_contact, phone_invalid, stage_details, learner_profile, created_at, updated_at) "
+                          "VALUES ('u1', 'Late', '00QL', ?, 'NEW', ?, ?, 0, 0, 0, '{}', '{}', ?, ?)", asha_id, t, t, t, t)["ok"]
+        scan = lambda: httpx.post(f"{REMOTE}/api/__test__/scan-tat", timeout=30).json()["count"]  # noqa: E731
+        assert scan() == 1
+        scan()
+        kinds = sorted(r["kind"] for r in remote_sql("SELECT kind FROM notifications")["rows"])
+        assert kinds == ["tat_breach", "tat_escalation"]
+        assert remote_sql("SELECT tat_breached FROM leads WHERE sf_lead_id = '00QL'")["rows"][0]["tat_breached"] == 1
+        return
     with SessionLocal() as db:
         from app.models import User
         asha = db.query(User).filter_by(email="asha@ll.test").one()

@@ -1,0 +1,507 @@
+{
+ "columns": {
+  "ai_analyses": {
+   "analysed_at": "datetime",
+   "checks": "json",
+   "confidence": "number",
+   "decision_status": "text",
+   "engine_version": "text",
+   "evidence_completeness": "number",
+   "id": "int",
+   "lead_id": "int",
+   "limitations": "json",
+   "output": "json",
+   "provider": "text",
+   "requested_by_id": "int",
+   "stage": "text"
+  },
+  "app_config": {
+   "key": "text",
+   "updated_at": "datetime",
+   "updated_by_id": "int",
+   "value": "json"
+  },
+  "audit_logs": {
+   "action": "text",
+   "actor_id": "int",
+   "at": "datetime",
+   "details": "json",
+   "entity": "text",
+   "entity_id": "text",
+   "id": "int",
+   "ip": "text"
+  },
+  "commercial_quotes": {
+   "amount": "number",
+   "approved_at": "datetime",
+   "approved_by_id": "int",
+   "created_at": "datetime",
+   "created_by_id": "int",
+   "currency": "text",
+   "discount_pct": "number",
+   "evidence_conversation_id": "int",
+   "evidence_quote": "text",
+   "id": "int",
+   "lead_id": "int",
+   "notes": "text",
+   "payment_plan": "text",
+   "sku": "text",
+   "source": "text",
+   "status": "text",
+   "valid_until": "datetime"
+  },
+  "conversation_sources": {
+   "batch_id": "int",
+   "conversation_id": "int",
+   "detail": "text",
+   "id": "int",
+   "import_row_id": "int",
+   "retrieval_status": "text",
+   "retrieved_at": "datetime",
+   "source_type": "text"
+  },
+  "conversation_summaries": {
+   "batch_id": "int",
+   "content_sha256": "text",
+   "conversation_id": "int",
+   "created_at": "datetime",
+   "created_by_id": "int",
+   "id": "int",
+   "source_type": "text",
+   "summary": "text"
+  },
+  "conversations": {
+   "channel": "text",
+   "conversation_name": "text",
+   "created_at": "datetime",
+   "direction": "text",
+   "duration_seconds": "int",
+   "id": "int",
+   "is_attempt": "bool",
+   "is_connected": "bool",
+   "ism_id": "int",
+   "lead_id": "int",
+   "normalized_url": "text",
+   "notes": "text",
+   "occurred_at": "datetime",
+   "original_url": "text",
+   "outcome": "text",
+   "sf_record_id": "text",
+   "sf_record_key": "text",
+   "transcript_status": "text",
+   "updated_at": "datetime"
+  },
+  "course_catalog": {
+   "batch_info": "json",
+   "currency": "text",
+   "curriculum": "text",
+   "duration": "text",
+   "eligibility": "text",
+   "exam_details": "text",
+   "id": "int",
+   "is_active": "bool",
+   "list_price": "number",
+   "name": "text",
+   "policies": "text",
+   "sku": "text",
+   "updated_at": "datetime",
+   "verified_at": "datetime",
+   "verified_by_id": "int"
+  },
+  "follow_up_actions": {
+   "action_type": "text",
+   "evidence_conversation_id": "int",
+   "evidence_verified": "bool",
+   "id": "int",
+   "lead_id": "int",
+   "learner_contacted": "bool",
+   "occurred_at": "datetime",
+   "outcome": "text",
+   "promise_id": "int",
+   "recorded_at": "datetime",
+   "recorded_by_id": "int",
+   "task_id": "int"
+  },
+  "follow_up_promises": {
+   "evidence_conversation_id": "int",
+   "id": "int",
+   "lead_id": "int",
+   "made_at": "datetime",
+   "made_by_id": "int",
+   "promise_text": "text",
+   "promised_for": "datetime",
+   "resolved_at": "datetime",
+   "status": "text"
+  },
+  "follow_up_tasks": {
+   "assigned_to_id": "int",
+   "completed_at": "datetime",
+   "completed_by_id": "int",
+   "created_at": "datetime",
+   "created_by_id": "int",
+   "due_at": "datetime",
+   "id": "int",
+   "lead_id": "int",
+   "original_due_at": "datetime",
+   "postpone_count": "int",
+   "promise_id": "int",
+   "status": "text",
+   "title": "text"
+  },
+  "import_batches": {
+   "batch_code": "text",
+   "column_mapping": "json",
+   "committed_at": "datetime",
+   "error": "text",
+   "file_sha256": "text",
+   "filename": "text",
+   "headers": "json",
+   "id": "int",
+   "report_generated_at": "datetime",
+   "row_count": "int",
+   "size_bytes": "int",
+   "status": "text",
+   "stored_path": "text",
+   "summary": "json",
+   "uploaded_at": "datetime",
+   "uploaded_by_id": "int"
+  },
+  "import_rows": {
+   "batch_id": "int",
+   "conversation_id": "int",
+   "flags": "json",
+   "id": "int",
+   "lead_id": "int",
+   "messages": "json",
+   "normalized": "json",
+   "outcome": "text",
+   "raw": "json",
+   "row_number": "int"
+  },
+  "lead_assignments": {
+   "assigned_at": "datetime",
+   "assigned_by_id": "int",
+   "batch_id": "int",
+   "from_user_id": "int",
+   "handover": "json",
+   "id": "int",
+   "lead_id": "int",
+   "reason": "text",
+   "source": "text",
+   "to_user_id": "int"
+  },
+  "lead_facts": {
+   "content_sha256": "text",
+   "conversation_id": "int",
+   "created_at": "datetime",
+   "created_by_id": "int",
+   "evidence_quote": "text",
+   "evidence_source": "text",
+   "extracted_by": "text",
+   "fact_type": "text",
+   "id": "int",
+   "lead_id": "int",
+   "resolved_at": "datetime",
+   "status": "text",
+   "value": "text"
+  },
+  "lead_field_history": {
+   "batch_id": "int",
+   "changed_at": "datetime",
+   "changed_by_id": "int",
+   "field": "text",
+   "id": "int",
+   "lead_id": "int",
+   "new_value": "text",
+   "old_value": "text",
+   "source": "text"
+  },
+  "lead_stage_history": {
+   "batch_id": "int",
+   "changed_at": "datetime",
+   "changed_by_id": "int",
+   "details": "json",
+   "from_stage": "text",
+   "id": "int",
+   "lead_id": "int",
+   "reason": "text",
+   "source": "text",
+   "to_stage": "text"
+  },
+  "lead_timeline_events": {
+   "actor_id": "int",
+   "actor_label": "text",
+   "data": "json",
+   "event_type": "text",
+   "id": "int",
+   "lead_id": "int",
+   "occurred_at": "datetime",
+   "recorded_at": "datetime",
+   "ref_id": "int",
+   "ref_table": "text",
+   "source": "text",
+   "summary": "text"
+  },
+  "leads": {
+   "assigned_at": "datetime",
+   "cluster": "text",
+   "country": "text",
+   "course_interest": "text",
+   "created_at": "datetime",
+   "data_as_of": "datetime",
+   "email": "text",
+   "enquiry_date": "datetime",
+   "enrolment_status": "text",
+   "estimated_value": "number",
+   "first_attempt_at": "datetime",
+   "first_connected_at": "datetime",
+   "id": "int",
+   "last_activity_at": "datetime",
+   "last_import_batch_id": "int",
+   "lead_uid": "text",
+   "learner_profile": "json",
+   "name": "text",
+   "no_contact": "bool",
+   "no_contact_reason": "text",
+   "no_contact_until": "datetime",
+   "owner_id": "int",
+   "phone": "text",
+   "phone_invalid": "bool",
+   "preferred_channel": "text",
+   "preferred_contact_time": "text",
+   "sf_lead_id": "text",
+   "sku": "text",
+   "source": "text",
+   "stage": "text",
+   "stage_changed_at": "datetime",
+   "stage_details": "json",
+   "tat_breached": "bool",
+   "updated_at": "datetime",
+   "value_currency": "text"
+  },
+  "notifications": {
+   "created_at": "datetime",
+   "dedupe_key": "text",
+   "id": "int",
+   "kind": "text",
+   "lead_id": "int",
+   "message": "text",
+   "read_at": "datetime",
+   "user_id": "int"
+  },
+  "recommendations": {
+   "action_code": "text",
+   "analysis_id": "int",
+   "capture_next": "json",
+   "created_at": "datetime",
+   "decision_status": "text",
+   "evidence": "json",
+   "goal": "text",
+   "id": "int",
+   "lead_id": "int",
+   "outcome": "text",
+   "outcome_at": "datetime",
+   "outcome_by_id": "int",
+   "relevant_history": "json",
+   "requires_approval": "bool",
+   "status": "text",
+   "title": "text",
+   "why": "text"
+  },
+  "salesforce_connections": {
+   "approved_at": "datetime",
+   "approved_by_id": "int",
+   "auth_type": "text",
+   "created_at": "datetime",
+   "encrypted_credentials": "text",
+   "id": "int",
+   "instance_host": "text",
+   "notes": "text",
+   "provider": "text",
+   "scopes": "json",
+   "status": "text"
+  },
+  "source_records": {
+   "batch_id": "int",
+   "created_at": "datetime",
+   "data": "json",
+   "external_id": "text",
+   "id": "int",
+   "lead_id": "int",
+   "record_hash": "text",
+   "report_generated_at": "datetime",
+   "source_system": "text"
+  },
+  "transcripts": {
+   "batch_id": "int",
+   "completeness": "text",
+   "content": "text",
+   "content_sha256": "text",
+   "conversation_id": "int",
+   "created_by_id": "int",
+   "id": "int",
+   "retrieved_at": "datetime",
+   "source_type": "text"
+  },
+  "users": {
+   "created_at": "datetime",
+   "email": "text",
+   "full_name": "text",
+   "id": "int",
+   "is_active": "bool",
+   "last_login_at": "datetime",
+   "password_hash": "text",
+   "role": "text",
+   "sf_user_name": "text"
+  }
+ },
+ "defaults": {
+  "ai_analyses": {
+   "analysed_at": "$now",
+   "checks": [],
+   "limitations": [],
+   "output": {}
+  },
+  "app_config": {
+   "updated_at": "$now"
+  },
+  "audit_logs": {
+   "at": "$now",
+   "details": {}
+  },
+  "commercial_quotes": {
+   "created_at": "$now",
+   "source": "manual",
+   "status": "pending_approval"
+  },
+  "conversation_sources": {
+   "retrieved_at": "$now"
+  },
+  "conversation_summaries": {
+   "created_at": "$now"
+  },
+  "conversations": {
+   "channel": "call",
+   "created_at": "$now",
+   "is_attempt": true,
+   "is_connected": false,
+   "transcript_status": "RECORD_ONLY",
+   "updated_at": "$now"
+  },
+  "course_catalog": {
+   "batch_info": {},
+   "is_active": true,
+   "updated_at": "$now"
+  },
+  "follow_up_actions": {
+   "evidence_verified": false,
+   "learner_contacted": false,
+   "recorded_at": "$now"
+  },
+  "follow_up_promises": {
+   "made_at": "$now",
+   "status": "open"
+  },
+  "follow_up_tasks": {
+   "created_at": "$now",
+   "postpone_count": 0,
+   "status": "open"
+  },
+  "import_batches": {
+   "batch_code": "$uid",
+   "column_mapping": {},
+   "headers": [],
+   "row_count": 0,
+   "status": "uploaded",
+   "summary": {},
+   "uploaded_at": "$now"
+  },
+  "import_rows": {
+   "flags": [],
+   "messages": [],
+   "normalized": {},
+   "raw": {}
+  },
+  "lead_assignments": {
+   "assigned_at": "$now",
+   "handover": {},
+   "source": "manual"
+  },
+  "lead_facts": {
+   "created_at": "$now",
+   "extracted_by": "manual",
+   "status": "open"
+  },
+  "lead_field_history": {
+   "changed_at": "$now"
+  },
+  "lead_stage_history": {
+   "changed_at": "$now",
+   "details": {},
+   "source": "manual"
+  },
+  "lead_timeline_events": {
+   "data": {},
+   "occurred_at": "$now",
+   "recorded_at": "$now",
+   "source": "manual"
+  },
+  "leads": {
+   "created_at": "$now",
+   "lead_uid": "$uid",
+   "learner_profile": {},
+   "no_contact": false,
+   "phone_invalid": false,
+   "stage": "NEW",
+   "stage_changed_at": "$now",
+   "stage_details": {},
+   "tat_breached": false,
+   "updated_at": "$now"
+  },
+  "notifications": {
+   "created_at": "$now"
+  },
+  "recommendations": {
+   "capture_next": [],
+   "created_at": "$now",
+   "evidence": [],
+   "relevant_history": [],
+   "requires_approval": false,
+   "status": "open"
+  },
+  "salesforce_connections": {
+   "auth_type": "oauth2_jwt_bearer",
+   "created_at": "$now",
+   "provider": "salesforce",
+   "scopes": [],
+   "status": "disabled"
+  },
+  "source_records": {
+   "created_at": "$now",
+   "data": {},
+   "source_system": "salesforce_report"
+  },
+  "transcripts": {
+   "completeness": "AVAILABLE",
+   "retrieved_at": "$now"
+  },
+  "users": {
+   "created_at": "$now",
+   "is_active": true
+  }
+ },
+ "onupdate": {
+  "app_config": [
+   "updated_at"
+  ],
+  "conversations": [
+   "updated_at"
+  ],
+  "course_catalog": [
+   "updated_at"
+  ],
+  "leads": [
+   "updated_at"
+  ]
+ }
+}

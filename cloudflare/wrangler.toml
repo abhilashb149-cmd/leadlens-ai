@@ -1,0 +1,10 @@
+# LeadLens on Cloudflare Pages (free plan): static React app + Pages Functions API + D1.
+# PREVIEW project. It does not touch the live "leadlens" project or its database.
+name = "leadlens-next"
+pages_build_output_dir = "public"
+compatibility_date = "2025-11-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "leadlens-next"
+database_id = "REPLACE_WITH_D1_ID"

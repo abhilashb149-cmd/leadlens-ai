@@ -1,3 +1,4 @@
+import pytest
 import csv
 import io
 
@@ -168,6 +169,7 @@ def test_csv_injection_neutralised_in_error_report(client, admin):
     assert "'=cmd|x" in txt
 
 
+@pytest.mark.inprocess
 def test_original_file_immutable(client, admin):
     import os
     b = upload(client, admin, csv_bytes([row()]))
