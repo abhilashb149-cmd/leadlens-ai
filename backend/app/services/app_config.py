@@ -35,6 +35,7 @@ DEFAULTS: dict = {
     "date_order": "DMY",  # DMY or MDY for ambiguous dates like 03/04/2026
     "connected_min_seconds": 20,  # used only when a call has no explicit outcome
     "stage_value_map": {},  # extra Salesforce stage label -> LeadLens stage mappings
+    "transcript_date_order": "MDY",  # Revenue.io exports use US dates
     "dialer_conversation_url": "https://analytics.revenue.io/conversations/{name}",  # link only; never fetched
     "ai_provider": "rule_based",  # rule_based | local_model (local only; no third-party AI without approval)
 }

@@ -170,6 +170,29 @@ def group_transcript_lines(rows: list[dict], mapping: dict) -> tuple[list[dict],
     return out, m
 
 
+def detect_date_orders(rows: list[dict], mapping: dict, cfg: dict, transcript_file: bool) -> dict[str, str]:
+    """Per date column: DMY if some value has day > 12 first, MDY if second. Ambiguous columns keep the
+    configured order, except dialer transcript files (US exports) which use transcript_date_order (MDY)."""
+    out = {}
+    for f in DATE_FIELDS:
+        col = mapping.get(f)
+        if not col:
+            continue
+        first = second = False
+        for r in rows:
+            t = TEXT_DATE_RE.match((r.get(col) or "").strip())
+            if t:
+                first |= int(t.group(1)) > 12
+                second |= int(t.group(2)) > 12
+        if first and not second:
+            out[f] = "DMY"
+        elif second and not first:
+            out[f] = "MDY"
+        elif transcript_file:
+            out[f] = cfg.get("transcript_date_order", "MDY")
+    return out
+
+
 def unswap_iso(v: str) -> str:
     m = ISO_DT_RE.match(v.strip())
     if not m:
@@ -266,7 +289,7 @@ def classify_outcome(outcome: str | None, duration: int | None, cfg: dict) -> tu
 
 
 def normalise_row(raw: dict, mapping: dict, cfg: dict, batch_report_ts: datetime | None,
-                  swapped: tuple | list = ()) -> dict:
+                  swapped: tuple | list = (), orders: dict | None = None) -> dict:
     """Return {"values":..., "errors": [...], "flags": [...]} without touching the database."""
     get = lambda f: (raw.get(mapping[f], "") if f in mapping and mapping[f] else "").strip()  # noqa: E731
     vals: dict = {}
@@ -310,7 +333,8 @@ def normalise_row(raw: dict, mapping: dict, cfg: dict, batch_report_ts: datetime
     for f in DATE_FIELDS:
         try:
             raw_v = get(f)
-            vals[f] = parse_dt(unswap_iso(raw_v) if f in swapped else raw_v, cfg)
+            fcfg = {**cfg, "date_order": orders[f]} if orders and f in orders else cfg
+            vals[f] = parse_dt(unswap_iso(raw_v) if f in swapped else raw_v, fcfg)
         except ValueError as e:
             vals[f] = None
             flags.append(f"invalid_{f}")
@@ -428,9 +452,11 @@ def process_batch(db: Session, batch: ImportBatch, mapping: dict, cfg: dict, act
         report_generated_at = parse_dt(batch.summary["report_as_of"], cfg)  # "As of ..." line of the report
     rows = load_rows(batch)
     orig_mapping = mapping
-    if mapping.get("transcript_text"):
+    transcript_file = bool(mapping.get("transcript_text"))
+    if transcript_file:
         rows, mapping = group_transcript_lines(rows, mapping)
     swapped = detect_swapped_date_columns(rows, mapping, cfg)
+    orders = detect_date_orders(rows, mapping, cfg, transcript_file)
     sp = db.begin_nested()
     results = []
     counts: dict[str, int] = {}
@@ -441,7 +467,7 @@ def process_batch(db: Session, batch: ImportBatch, mapping: dict, cfg: dict, act
     try:
         for idx, raw in enumerate(rows, start=2):  # row 1 is the header
             res = _process_row(db, batch, idx, raw, mapping, cfg, actor, report_generated_at,
-                               seen_conv, seen_lead_vals, ism_cache, swapped)
+                               seen_conv, seen_lead_vals, ism_cache, swapped, orders, transcript_file)
             counts[res["outcome"]] = counts.get(res["outcome"], 0) + 1
             for f in res["flags"]:
                 flag_counts[f] = flag_counts.get(f, 0) + 1
@@ -482,8 +508,10 @@ def _jsonable(v):
 
 
 def _process_row(db, batch, idx, raw, mapping, cfg, actor, batch_ts, seen_conv, seen_lead_vals, ism_cache,
-                 swapped=()):
-    n = normalise_row(raw, mapping, cfg, batch_ts, swapped)
+                 swapped=(), orders=None, transcript_file=False):
+    n = normalise_row(raw, mapping, cfg, batch_ts, swapped, orders)
+    if transcript_file:  # lead details are not expected in a dialer transcript file
+        n["flags"] = [f for f in n["flags"] if f not in ("incomplete", "no_report_timestamp")]
     v, flags, msgs = n["values"], list(n["flags"]), list(n["errors"])
     out = {"row": idx, "raw": raw, "normalized": {k: _jsonable(x) for k, x in v.items()}, "flags": flags,
            "messages": msgs}

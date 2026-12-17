@@ -223,8 +223,8 @@ def test_browser_helper_transcript_csv(client, admin):
                                                [["00Q5g00000HELPR", "Hari Test", "hari@example.test", "In Conversation",
                                                  "rc600000001"]])))
     h = ["Conversation Name", "Lead ID", "Lead Name", "Rep", "Call Date/Time", "Duration", "Timestamp", "Speaker", "Text"]
-    lines = [["rc600000001", "00Q5g00000HELPR", "Test, Hari", "Asha R", "16/12/2026 3:05 pm", "6m 12s", "00:04", "Asha", "Hello Hari"],
-             ["rc600000001", "00Q5g00000HELPR", "Test, Hari", "Asha R", "16/12/2026 3:05 pm", "6m 12s", "00:09", "Hari", "Is EMI possible?"]]
+    lines = [["rc600000001", "00Q5g00000HELPR", "Test, Hari", "Asha R", "12/1/2026 11:23am", "6m 12s", "00:04", "Asha", "Hello Hari"],
+             ["rc600000001", "00Q5g00000HELPR", "Test, Hari", "Asha R", "12/1/2026 11:23am", "6m 12s", "00:09", "Hari", "Is EMI possible?"]]
     b = up(client, admin, _xlsx(h, lines))
     m = b["column_mapping"]
     assert (m["conversation_name"], m["call_datetime"], m["call_duration"], m["transcript_time"], m["transcript_speaker"],
@@ -236,3 +236,4 @@ def test_browser_helper_transcript_csv(client, admin):
     conv = client.get(f"/api/leads/{lead['id']}/conversations", headers=admin).json()
     assert len(conv) == 1 and conv[0]["transcript_status"] == "AVAILABLE" and conv[0]["duration_seconds"] == 372
     assert "[00:09] Hari: Is EMI possible?" in conv[0]["transcripts"][0]["content"]
+    assert conv[0]["occurred_at"].startswith("2026-12-01")  # ambiguous date in a dialer file is read as MM/DD
