@@ -215,3 +215,24 @@ def test_dialer_transcript_lines_file(client, admin):
     convs = client.get(f"/api/leads/{lead['id']}/conversations", headers=admin).json()
     assert {c["conversation_name"] for c in convs} == {"CA-1001", "CA-1002"}
     assert all(c["transcript_status"] == "AVAILABLE" for c in convs)
+
+
+def test_browser_helper_transcript_csv(client, admin):
+    """Exact column set produced by the user's Revenue.io bulk export."""
+    run(client, admin, up(client, admin, _xlsx(["Lead ID", "Full Name", "Email", "Lead Status", "Conversation Name"],
+                                               [["00Q5g00000HELPR", "Hari Test", "hari@example.test", "In Conversation",
+                                                 "rc600000001"]])))
+    h = ["Conversation Name", "Lead ID", "Lead Name", "Rep", "Call Date/Time", "Duration", "Timestamp", "Speaker", "Text"]
+    lines = [["rc600000001", "00Q5g00000HELPR", "Test, Hari", "Asha R", "16/12/2026 3:05 pm", "6m 12s", "00:04", "Asha", "Hello Hari"],
+             ["rc600000001", "00Q5g00000HELPR", "Test, Hari", "Asha R", "16/12/2026 3:05 pm", "6m 12s", "00:09", "Hari", "Is EMI possible?"]]
+    b = up(client, admin, _xlsx(h, lines))
+    m = b["column_mapping"]
+    assert (m["conversation_name"], m["call_datetime"], m["call_duration"], m["transcript_time"], m["transcript_speaker"],
+            m["transcript_text"]) == ("Conversation Name", "Call Date/Time", "Duration", "Timestamp", "Speaker", "Text")
+    s = run(client, admin, b)["summary"]
+    assert s["rows"] == 1 and s["outcomes"] == {"updated": 1}, s
+    lead = client.get("/api/leads", headers=admin, params={"q": "Hari"}).json()["items"][0]
+    assert lead["name"] == "Hari Test"  # transcript file never renames the lead
+    conv = client.get(f"/api/leads/{lead['id']}/conversations", headers=admin).json()
+    assert len(conv) == 1 and conv[0]["transcript_status"] == "AVAILABLE" and conv[0]["duration_seconds"] == 372
+    assert "[00:09] Hari: Is EMI possible?" in conv[0]["transcripts"][0]["content"]

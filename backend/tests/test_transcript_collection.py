@@ -42,3 +42,14 @@ def test_multi_paste(client, admin):
     conv = client.get(f"/api/leads/{lead['id']}/conversations", headers=admin).json()[0]
     assert conv["transcript_status"] == "AVAILABLE" and conv["dialer_url"].endswith("/rc500000001")
     assert client.post("/api/transcripts/paste", headers=admin, json={"content": "no ids"}).status_code == 422
+
+
+def test_bulk_drop_multi_call_csv(client, admin):
+    _seed(client, admin)
+    csv_text = ("Conversation Name,Lead ID,Lead Name,Rep,Call Date/Time,Duration,Timestamp,Speaker,Text\n"
+                "rc500000001,00Q5g00000AAAAA,Ana Test,Asha R,15/12/2026 10:00,5m,00:01,Asha,Hello\n"
+                "rc500000001,00Q5g00000AAAAA,Ana Test,Asha R,15/12/2026 10:00,5m,00:05,Ana,Hi\n"
+                "rc500000002,00Q5g00000BBBBB,Bo Test,Ben K,15/12/2026 11:00,1m,00:01,Ben,Hello Bo\n")
+    r = client.post("/api/transcripts/bulk", headers=admin,
+                    files=[("files", ("revenue_export.csv", csv_text.encode(), "text/csv"))]).json()["results"]
+    assert [x["result"] for x in r] == ["added", "added"]

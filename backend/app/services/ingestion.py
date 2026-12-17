@@ -162,7 +162,10 @@ def group_transcript_lines(rows: list[dict], mapping: dict) -> tuple[list[dict],
         row = g["row"]
         row["__transcript__"] = "\n".join(g["lines"])
         out.append(row)
-    m = {k: v for k, v in mapping.items() if k not in ("transcript_text", "transcript_speaker", "transcript_time")}
+    # a transcript file only adds calls to known leads: never let it rename or re-own a lead
+    keep = {"lead_id", "email", "phone", "conversation_name", "conversation_url", "conversation_channel",
+            "call_datetime", "call_duration", "call_outcome", "summary", "report_generated_at"}
+    m = {k: v for k, v in mapping.items() if k in keep}
     m["transcript"] = "__transcript__"
     return out, m
 
@@ -231,6 +234,9 @@ def parse_duration(value: str) -> int | None:
         return None
     if re.fullmatch(r"\d+(\.\d+)?", v):
         return int(float(v))
+    hm = re.fullmatch(r"(?:(\d+)\s*h)?\s*(?:(\d+)\s*m(?:in)?)?\s*(?:(\d+)\s*s(?:ec)?)?", v.lower())
+    if hm and any(hm.groups()):
+        return int(hm.group(1) or 0) * 3600 + int(hm.group(2) or 0) * 60 + int(hm.group(3) or 0)
     m = re.fullmatch(r"(?:(\d+):)?(\d{1,2}):(\d{2})", v)
     if m:
         h, mi, s = int(m.group(1) or 0), int(m.group(2)), int(m.group(3))
@@ -631,6 +637,8 @@ def _process_row(db, batch, idx, raw, mapping, cfg, actor, batch_ts, seen_conv, 
     if v["has_conversation"]:
         conv, conv_created, conv_msgs = _upsert_conversation(db, lead, v, batch, cfg, stale)
         msgs.extend(conv_msgs)
+        if "Transcript stored" in conv_msgs:
+            out["conversation_updated"] = True
         if conv is None:
             flags.append("conversation_conflict")
         else:

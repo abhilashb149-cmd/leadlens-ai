@@ -543,6 +543,29 @@ def _attach_by_dialer_id(db, user, rc: str, text: str, source: str) -> dict:
     return {"id": rc, "result": "added" if added else "already_stored", "conversation_id": c.id, "lead_id": lead.id}
 
 
+def _csv_transcripts(text: str) -> dict[str, str]:
+    """A line-per-row transcript CSV (Conversation Name, Timestamp, Speaker, Text…) → {rc id: transcript}."""
+    import csv
+    import io
+
+    from ..services.ingestion import FIELDS, norm_header
+    rows = list(csv.DictReader(io.StringIO(text)))
+    if not rows:
+        return {}
+    hdr = {norm_header(h): h for h in rows[0].keys() if h}
+    pick = lambda f: next((hdr[x] for x in [f.replace("_", "")] + FIELDS[f] if x in hdr), None)  # noqa: E731
+    cc, tc, sc, tm = pick("conversation_name"), pick("transcript_text"), pick("transcript_speaker"), pick("transcript_time")
+    if not (cc and tc):
+        return {}
+    out: dict[str, list[str]] = {}
+    for r in rows:
+        rc, line = (r.get(cc) or "").strip(), (r.get(tc) or "").strip()
+        if DIALER_ID_RE.fullmatch(rc) and line:
+            who, at = (r.get(sc) or "").strip() if sc else "", (r.get(tm) or "").strip() if tm else ""
+            out.setdefault(rc, []).append(f"{'[' + at + '] ' if at else ''}{who + ': ' if who else ''}{line}")
+    return {k: "\n".join(v) for k, v in out.items()}
+
+
 @router.post("/transcripts/bulk")
 async def transcripts_bulk(files: list[UploadFile] = File(default=[]), user: User = Depends(current_user),
                            db: Session = Depends(get_db)):
@@ -564,6 +587,12 @@ async def transcripts_bulk(files: list[UploadFile] = File(default=[]), user: Use
             text = data.decode("utf-8-sig")
         except UnicodeDecodeError:
             text = data.decode("cp1252", errors="replace")
+        if name.lower().endswith(".csv"):
+            grouped = _csv_transcripts(text)
+            if grouped:
+                for rc, body in grouped.items():
+                    results.append({"file": f"{name} · {rc}", **_attach_by_dialer_id(db, user, rc, body, "file_upload")})
+                continue
         m = DIALER_ID_RE.search(name) or DIALER_ID_RE.search(text[:4000])
         if not m or not text.strip():
             results.append({"file": name, "result": "unmatched", "detail": "No rc… call ID in the file name or text"})

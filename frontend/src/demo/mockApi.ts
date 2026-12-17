@@ -70,7 +70,14 @@ async function demoTranscripts(files: { file: string; f: File }[]) {
   const results = [];
   for (const { file, f } of files) {
     if (!/\.(txt|vtt|srt|csv|json|md)$/i.test(file)) { results.push({ file, result: "rejected", detail: "Use .txt, .vtt, .srt, .csv, .json or .md" }); continue; }
-    const text = await f.text(); const m = file.match(/\b(rc\d{6,})\b/i) || text.slice(0, 4000).match(/\b(rc\d{6,})\b/i);
+    const text = await f.text();
+    if (/\.csv$/i.test(file)) {
+      const ws = XLSX.read(text, { type: "string" }); const rows = XLSX.utils.sheet_to_json(ws.Sheets[ws.SheetNames[0]], { defval: "" }) as Any[];
+      const key = rows.length ? Object.keys(rows[0]).find((h) => ["conversationname", "callid", "callname"].includes(norm(h))) : undefined;
+      const tk = rows.length ? Object.keys(rows[0]).find((h) => ["text", "linetext", "utterance"].includes(norm(h))) : undefined;
+      if (key && tk) { const ids = [...new Set(rows.map((r) => String(r[key]).trim()).filter((x) => /^rc\d{6,}$/i.test(x)))]; ids.forEach((rc) => results.push({ file: `${file} · ${rc}`, ...matchRc(rc, "x") })); continue; }
+    }
+    const m = file.match(/\b(rc\d{6,})\b/i) || text.slice(0, 4000).match(/\b(rc\d{6,})\b/i);
     results.push(m ? { file, ...matchRc(m[1], text) } : { file, result: "unmatched", detail: "No rc… call ID in the file name or text" });
   }
   return { results };
