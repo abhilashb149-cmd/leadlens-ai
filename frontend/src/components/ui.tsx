@@ -84,3 +84,58 @@ export function InlineAsk({ label, fields, onSubmit }: { label: string; fields: 
     </span>
   );
 }
+
+/** Brand mark: a lens with an amber focus point. */
+export function Logo({ size = 28 }: { size?: number }) {
+  return <svg width={size} height={size} viewBox="0 0 34 34" aria-hidden="true"><circle cx="15" cy="15" r="11" fill="none" stroke="#2dd4bf" strokeWidth="3" />
+    <circle cx="15" cy="15" r="4" fill="#f2b544" /><path d="M23 23l8 8" stroke="#2dd4bf" strokeWidth="3" strokeLinecap="round" /></svg>;
+}
+
+/** Tiny trend line for a series of numbers. */
+export function Spark({ values, color = "var(--brand)" }: { values: number[]; color?: string }) {
+  if (values.length < 2) return null;
+  const max = Math.max(...values, 1), w = 160, h = 34;
+  const d = values.map((v, i) => `${i ? "L" : "M"}${((i * w) / (values.length - 1)).toFixed(1)} ${(h - 3 - (v / max) * (h - 6)).toFixed(1)}`).join(" ");
+  return <svg width="100%" height={h} viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" aria-hidden="true"><path d={d} fill="none" stroke={color} strokeWidth="2.5" vectorEffect="non-scaling-stroke" /></svg>;
+}
+
+/** Progress ring for a 0–1 share. */
+export function Ring({ value, size = 72, label }: { value: number; size?: number; label: string }) {
+  const r = size / 2 - 6, c = 2 * Math.PI * r;
+  return <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} role="img" aria-label={label}>
+    <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="var(--track)" strokeWidth="9" />
+    <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="var(--ok)" strokeWidth="9" strokeLinecap="round"
+      strokeDasharray={`${Math.max(0, Math.min(1, value)) * c} ${c}`} transform={`rotate(-90 ${size / 2} ${size / 2})`} /></svg>;
+}
+
+const reduced = () => typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+/** Counts up to a number on first show; jumps straight there when Reduce Motion is on. */
+export function CountUp({ to }: { to: number }) {
+  const [v, setV] = useState(reduced() ? to : 0);
+  useEffect(() => {
+    if (reduced()) { setV(to); return; }
+    let raf = 0; const t0 = performance.now();
+    const step = (t: number) => { const p = Math.min(1, (t - t0) / 600); setV(Math.round(to * (1 - Math.pow(1 - p, 3)))); if (p < 1) raf = requestAnimationFrame(step); };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [to]);
+  return <>{v.toLocaleString()}</>;
+}
+
+/** Light/dark theme kept in this browser. */
+export function useTheme() {
+  const [theme, setTheme] = useState<string>(() => localStorage.getItem("ll-theme") || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"));
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme; localStorage.setItem("ll-theme", theme);
+    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", theme === "dark" ? "#0b0d13" : "#10131c");
+  }, [theme]);
+  return [theme, () => setTheme(theme === "dark" ? "light" : "dark")] as const;
+}
+
+const AVATAR = ["#fde7b0", "#ccf1ec", "#e3e0f7", "#f7dcdc", "#dbeafe", "#e7f6ec"];
+export function Avatar({ name }: { name: string }) {
+  const ini = name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join("").toUpperCase() || "?";
+  const bg = AVATAR[[...name].reduce((a, ch) => a + ch.charCodeAt(0), 0) % AVATAR.length];
+  return <span className="avatar" style={{ background: bg }}>{ini}</span>;
+}

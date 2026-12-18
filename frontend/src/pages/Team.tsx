@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api";
-import { Card, Err, Loading, useAsync } from "../components/ui";
+import { Avatar, Card, CountUp, Err, Loading, Ring, Spark, useAsync } from "../components/ui";
 import { useUser } from "../App";
 
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -17,68 +17,100 @@ function range(p: string, from: string, to: string): [string, string] {
   return r[p];
 }
 
+/** Lost-reason themes: plain keyword matching on the pain points from the latest call, so every count links back to real quotes. */
+const THEMES: [string, RegExp][] = [
+  ["Price / EMI", /\b(price|fee|fees|cost|costly|expensive|afford|budget|emi|loan|money|discount)/i],
+  ["Timing / exams", /\b(time|timing|later|exam|exams|busy|next (month|year)|after|schedule|semester)/i],
+  ["Not reachable", /(not reachable|unreachable|no answer|not answering|did ?n.t pick|switched off|no response|busy line)/i],
+  ["Chose another provider", /\b(competitor|another (institute|provider|course)|other institute|already (enrolled|joined)|coursera|upgrad|udemy)/i],
+  ["Course fit", /\b(syllabus|curriculum|course (fit|content)|not relevant|level|prerequisite|placement|job guarantee)/i],
+];
+const themeOf = (t: string | null) => (t ? THEMES.find(([, re]) => re.test(t))?.[0] || "Other reason" : "No reason captured");
+const SC: Record<string, string> = { NEW: "#cbd5e1", ATC: "#f2b544", IC: "#3b82f6", OH: "#7c3aed", INACTIVE: "#78716c", NOT_INTERESTED: "#dc2626", CONVERTED: "#15803d", REACTIVATED: "#0ea5e9", AI_REACTIVATED: "#2dd4bf" };
+const PERIODS: [string, string][] = [["all", "All time"], ["this", "This month"], ["last", "Last month"], ["jfm", "JFM"], ["jan", "Jan"], ["feb", "Feb"], ["mar", "Mar"], ["custom", "Custom"]];
+
 export default function Team() {
   const admin = useUser().role === "admin";
   const [preset, setPreset] = useState("all");
   const [cf, setCf] = useState(""), [ct, setCt] = useState("");
   const [owner, setOwner] = useState(""), [age, setAge] = useState(7);
+  const [theme, setTheme] = useState("");
   const users = useAsync(() => (admin ? api("/users") : Promise.resolve([])), [admin]);
   const [from, to] = range(preset, cf, ct);
   const d = useAsync(() => api(`/dashboard/management?${new URLSearchParams({ from, to, age: String(age), ...(owner ? { owner_id: owner } : {}) })}`), [from, to, owner, age]);
+  const today = useAsync(() => Promise.all([api("/leads/summary").catch(() => null), api("/followups/tracker").catch(() => null)]));
   const r = d.data, t = r?.totals, total = t?.leads || 0;
   const best = Math.max(0.0001, ...(r?.by_owner || []).map((o: any) => (o.total ? o.converted / o.total : 0)));
+  const topId = r?.by_owner?.length ? [...r.by_owner].filter((o: any) => o.total >= 5).sort((a: any, b: any) => b.converted / b.total - a.converted / a.total)[0]?.owner_id : null;
+  const stuckBy: Record<string, number> = {};
+  (r?.ageing || []).forEach((x: any) => { stuckBy[x.owner] = (stuckBy[x.owner] || 0) + 1; });
+  const lost = (r?.lost || []).map((x: any) => ({ ...x, theme: themeOf(x.reason) }));
+  const themes = Object.entries(lost.reduce((m: any, x: any) => ({ ...m, [x.theme]: (m[x.theme] || 0) + 1 }), {})).sort((a: any, b: any) => b[1] - a[1]) as [string, number][];
+  const shown = theme ? lost.filter((x: any) => x.theme === theme) : lost;
+  const quote = shown.find((x: any) => x.reason);
+  const [sum, fu] = today.data || [];
+  const needs = sum && fu ? { tat: sum.tat_alerts.length, broken: fu.broken_promises.length, overdue: fu.overdue_tasks.length } : null;
+  const monthly = (r?.monthly || []).map((m: any) => m.total);
+  const trend = monthly.length > 1 ? monthly[monthly.length - 1] - monthly[monthly.length - 2] : null;
   return (
     <>
-      <h1>Team dashboard</h1>
-      <p className="muted">Pipeline and team performance for leads created in the chosen period{admin ? "" : " (your leads)"}.</p>
-      <div className="row" style={{ marginBottom: 12, flexWrap: "wrap", gap: 10 }}>
-        <label>Period <select value={preset} onChange={(e) => setPreset(e.target.value)}>
-          <option value="all">All time</option><option value="this">This month</option><option value="last">Last month</option>
-          <option value="jfm">JFM (Jan–Mar)</option><option value="jan">January</option><option value="feb">February</option>
-          <option value="mar">March</option><option value="custom">Custom dates</option></select></label>
-        {preset === "custom" && <><input type="date" value={cf} onChange={(e) => setCf(e.target.value)} /><input type="date" value={ct} onChange={(e) => setCt(e.target.value)} /></>}
-        {admin && <label>ISM <select value={owner} onChange={(e) => setOwner(e.target.value)}><option value="">All ISMs</option>
-          {(users.data || []).filter((u: any) => u.role === "ism").map((u: any) => <option key={u.id} value={u.id}>{u.full_name}</option>)}</select></label>}
-        <label>Stuck after (days) <input type="number" min={1} value={age} style={{ width: 80 }} onChange={(e) => setAge(Math.max(1, Number(e.target.value) || 7))} /></label>
+      <div className="pagehead">
+        <div><div className="eyebrow">{new Date().toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "short" })}{admin ? "" : " · your leads"}</div>
+          <h1>Team pulse</h1></div>
+        <div className="row" style={{ gap: 8 }}>
+          <div className="pills" role="group" aria-label="Period">{PERIODS.map(([k, l]) => <button key={k} className={preset === k ? "on" : ""} aria-pressed={preset === k} onClick={() => setPreset(k)}>{l}</button>)}</div>
+          {admin && <select aria-label="ISM" style={{ width: "auto", borderRadius: 999 }} value={owner} onChange={(e) => setOwner(e.target.value)}><option value="">All ISMs</option>
+            {(users.data || []).filter((u: any) => u.role === "ism").map((u: any) => <option key={u.id} value={u.id}>{u.full_name}</option>)}</select>}
+        </div>
       </div>
+      {preset === "custom" && <div className="row" style={{ marginBottom: 12 }}><input type="date" aria-label="From" style={{ width: "auto" }} value={cf} onChange={(e) => setCf(e.target.value)} /><input type="date" aria-label="To" style={{ width: "auto" }} value={ct} onChange={(e) => setCt(e.target.value)} /></div>}
       <Err e={d.error} /><Loading on={d.loading} />
       {r && !total && <Card title="No leads in this period"><span className="muted">Pick a different period, or upload a newer Salesforce report.</span></Card>}
       {r && total > 0 && <>
-        <div className="stages">
-          {[["Leads", total], ["Converted", t.converted], ["Conversion rate", pct(t.converted, total)], ["Lost", t.lost], ["Calls", t.calls], ["Calls with transcript", t.transcribed]]
-            .map(([k, v]) => <div key={k as string} className="stage"><span className="muted small">{k}</span><b>{v}</b></div>)}
+        <div className="kpis">
+          <div className="kpi"><span className="k">Leads in period</span><span className="v num"><CountUp to={total} /></span>
+            <Spark values={monthly} />{trend != null && <span className="small" style={{ color: trend >= 0 ? "var(--ok)" : "var(--bad)", fontWeight: 600 }}>{trend >= 0 ? "+" : ""}{trend} vs previous month</span>}</div>
+          <div className="kpi" style={{ flexDirection: "row", alignItems: "center", gap: 14 }}><Ring value={total ? t.converted / total : 0} label={`Conversion ${pct(t.converted, total)}`} />
+            <div><span className="k">Converted</span><div className="v num"><CountUp to={t.converted} /></div><span className="small muted">{pct(t.converted, total)} of leads · {t.lost} lost</span></div></div>
+          <div className="kpi"><span className="k">Calls logged</span><span className="v num"><CountUp to={t.calls} /></span>
+            <div className="bar"><i style={{ width: pct(t.transcribed, t.calls).replace("—", "0%"), background: "var(--amber)" }} /></div><span className="small muted">{pct(t.transcribed, t.calls)} have a transcript</span></div>
+          <div className="kpi dark"><span className="k">Needs attention now</span><span className="v num">{needs ? <CountUp to={needs.tat + needs.broken + needs.overdue} /> : "—"}</span>
+            {needs && <span className="small" style={{ color: "#e4e1d8" }}>{needs.tat} TAT alerts · {needs.broken} broken promises · {needs.overdue} overdue tasks</span>}</div>
         </div>
-        <Card title="Pipeline">
-          <p className="small muted">Where the {total} leads stand now (Salesforce status).</p>
-          <div className="row" style={{ height: 14, borderRadius: 7, overflow: "hidden", gap: 0 }}>
-            {r.funnel.map((f: any, i: number) => <div key={i} title={`${f.label}: ${f.n}`} className={`stagebar s-${f.stage}`} style={{ width: `${(100 * f.n) / total}%`, height: "100%" }} />)}
-          </div>
-          <div className="row small" style={{ flexWrap: "wrap", marginTop: 8 }}>{r.funnel.map((f: any, i: number) => <span key={i}><span className={`dot s-${f.stage}`} /> {f.label} <b>{f.n}</b> <span className="muted">{pct(f.n, total)}</span></span>)}</div>
-        </Card>
-        <Card title="ISM performance">
-          <div className="tablewrap"><table><thead><tr><th>ISM</th><th>Leads</th><th>Converted</th><th style={{ minWidth: 160 }}>Conversion rate</th><th>Open</th><th>Lost</th></tr></thead>
-            <tbody>{r.by_owner.map((o: any) => { const c = o.total ? o.converted / o.total : 0; return <tr key={o.owner_id ?? "none"}>
-              <td><b>{o.owner}</b></td><td>{o.total}</td><td>{o.converted}</td>
-              <td><div className="row" style={{ gap: 6 }}><div style={{ flex: 1, background: "#e9edf5", borderRadius: 4, height: 8 }}><div style={{ width: `${(100 * c) / best}%`, background: "#3b5bdb", height: 8, borderRadius: 4 }} /></div>{pct(o.converted, o.total)}</div></td>
-              <td>{o.open}</td><td>{o.lost}</td></tr>; })}</tbody></table></div>
+        <Card title="Lead river" actions={<span className="small muted">Where the {total} leads stand now. Click a band to open them.</span>}>
+          <div className="river">{r.funnel.filter((f: any) => f.n).map((f: any) => <Link key={f.stage} to={`/leads?stage=${f.stage}`} title={`${f.label}: ${f.n}`} className={`s-${f.stage}`} style={{ flex: f.n }} />)}</div>
+          <div className="legend">{r.funnel.map((f: any) => <Link key={f.stage} to={`/leads?stage=${f.stage}`} style={{ borderLeftColor: SC[f.stage] || "var(--line)" }}>
+            <span className="small" style={{ color: "var(--muted)" }}>{f.label}</span><b className="num">{f.n}</b><span className="small muted">{pct(f.n, total)}</span></Link>)}</div>
         </Card>
         <div className="grid">
-          <Card title={`Stuck leads (${age}+ days in the same stage)`}>
-            {r.ageing.length ? <div className="tablewrap"><table><thead><tr><th>Lead</th><th>Stage</th><th>ISM</th><th>Days</th></tr></thead>
-              <tbody>{r.ageing.map((x: any) => <tr key={x.id}><td><Link to={`/leads/${x.id}`}>{x.name}</Link></td><td>{x.status}</td><td>{x.owner}</td><td><b>{x.days}</b></td></tr>)}</tbody></table></div>
+          <Card title="ISM leaderboard">
+            <div className="tablewrap"><table><thead><tr><th>ISM</th><th>Leads</th><th style={{ minWidth: 150 }}>Conversion</th><th>Open</th><th>Lost</th><th>Stuck</th></tr></thead>
+              <tbody>{r.by_owner.map((o: any) => { const c = o.total ? o.converted / o.total : 0; return <tr key={o.owner_id ?? "none"}>
+                <td><div className="row" style={{ gap: 8, flexWrap: "nowrap" }}><Avatar name={o.owner || "?"} /><b style={{ whiteSpace: "nowrap" }}>{o.owner}</b>{o.owner_id === topId && c > 0 && <span className="top">★ top</span>}</div></td>
+                <td className="num">{o.total}</td>
+                <td><div className="row" style={{ gap: 6, flexWrap: "nowrap" }}><div className="bar" style={{ flex: 1 }}><i style={{ width: `${(100 * c) / best}%` }} /></div><span className="num">{pct(o.converted, o.total)}</span></div></td>
+                <td className="num">{o.open}</td><td className="num">{o.lost}</td><td className="num" style={{ color: (stuckBy[o.owner] || 0) >= 5 ? "var(--warn)" : undefined, fontWeight: (stuckBy[o.owner] || 0) >= 5 ? 700 : undefined }}>{stuckBy[o.owner] || 0}</td></tr>; })}</tbody></table></div>
+          </Card>
+          <Card title="Going cold" actions={<label className="small muted row" style={{ margin: 0, gap: 6 }}>Stuck after <input type="number" min={1} value={age} style={{ width: 64 }} onChange={(e) => setAge(Math.max(1, Number(e.target.value) || 7))} /> days</label>}>
+            {r.ageing.length ? <div style={{ maxHeight: 420, overflow: "auto" }}>{[...r.ageing].sort((a: any, b: any) => b.days - a.days).map((x: any) => (
+              <Link key={x.id} to={`/leads/${x.id}`} className="cold"><span className={`days num ${x.days >= age * 2 ? "hot" : "warm"}`}>{x.days}d</span>
+                <span style={{ flex: 1 }}><b>{x.name}</b><span className="small muted" style={{ display: "block" }}>{x.status} · {x.owner || "Unassigned"}</span></span>
+                <span className="small" style={{ color: "var(--brand)", fontWeight: 600 }}>Open</span></Link>))}</div>
               : <span className="muted small">Nothing stuck. Stage age builds up as you upload the report each day.</span>}
           </Card>
-          <Card title="Why leads were lost">
-            <p className="small muted">{r.lost.length} lost leads, {r.lost.filter((x: any) => x.reason).length} with pain points from Revenue.io. Lost = {r.lost_rule}.</p>
-            {r.lost.length > 0 && <div className="tablewrap" style={{ maxHeight: 420 }}><table><thead><tr><th>Lead</th><th>Reason from the latest call</th></tr></thead>
-              <tbody>{[...r.lost].sort((a: any, b: any) => Number(!!b.reason) - Number(!!a.reason)).map((x: any) => <tr key={x.id}>
-                <td><Link to={`/leads/${x.id}`}>{x.name}</Link><div className="small muted">{x.owner} · {x.status}</div></td>
-                <td className="small" style={{ whiteSpace: "pre-wrap" }}>{x.reason ? x.reason.slice(0, 420) + (x.reason.length > 420 ? "…" : "") : <span className="muted">No pain points recorded</span>}</td></tr>)}</tbody></table></div>}
-          </Card>
         </div>
+        <Card title="Why we lose" kind="calculated" actions={<span className="small muted">{lost.length} lost leads · Lost = {r.lost_rule}</span>}>
+          <p className="small muted" style={{ margin: 0 }}>Grouped by keywords in the pain points from each lead's latest call. Click a theme to see the leads and their words.</p>
+          <div className="chips">{themes.map(([k, n]) => <button key={k} className={`chip${theme === k ? " on" : ""}`} aria-pressed={theme === k} onClick={() => setTheme(theme === k ? "" : k)}>{k} <span className="n num">{n}</span></button>)}</div>
+          {quote && <blockquote className="evidence">“{quote.reason.slice(0, 260)}{quote.reason.length > 260 ? "…" : ""}”<span className="small" style={{ display: "block", color: "var(--warn)", marginTop: 4 }}>{quote.theme} · <Link to={`/leads/${quote.id}`}>{quote.name}</Link> · latest call pain points</span></blockquote>}
+          {shown.length > 0 && <div className="tablewrap" style={{ maxHeight: 420, marginTop: 10 }}><table><thead><tr><th>Lead</th><th>Theme</th><th>Reason from the latest call</th></tr></thead>
+            <tbody>{[...shown].sort((a: any, b: any) => Number(!!b.reason) - Number(!!a.reason)).map((x: any) => <tr key={x.id}>
+              <td><Link to={`/leads/${x.id}`}>{x.name}</Link><div className="small muted">{x.owner} · {x.status}</div></td><td className="small">{x.theme}</td>
+              <td className="small" style={{ whiteSpace: "pre-wrap" }}>{x.reason ? x.reason.slice(0, 420) + (x.reason.length > 420 ? "…" : "") : <span className="muted">No pain points recorded</span>}</td></tr>)}</tbody></table></div>}
+        </Card>
         <Card title="By month created">
           <table><thead><tr><th>Month</th><th>Leads</th><th>Converted</th><th>Conversion rate</th></tr></thead>
-            <tbody>{r.monthly.map((m: any) => { const [yy, mo] = m.month.split("-"); return <tr key={m.month}><td>{MON[+mo - 1]} {yy}</td><td>{m.total}</td><td>{m.converted}</td><td>{pct(m.converted, m.total)}</td></tr>; })}</tbody></table>
+            <tbody>{r.monthly.map((m: any) => { const [yy, mo] = m.month.split("-"); return <tr key={m.month}><td>{MON[+mo - 1]} {yy}</td><td className="num">{m.total}</td><td className="num">{m.converted}</td><td className="num">{pct(m.converted, m.total)}</td></tr>; })}</tbody></table>
         </Card>
       </>}
     </>
