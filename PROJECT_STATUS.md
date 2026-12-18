@@ -1,6 +1,11 @@
 # LeadLens.AI — Project Status
 
-_Last updated: 2026-12-17 · Version 1.1.0 (Cloudflare port + merge with the first leadlens.pages.dev build)_
+_Last updated: 2026-12-18 · Version 1.2.0 (IAM: sign-up, authenticator MFA, admin console; not deployed)_
+
+## 2026-12-18: Identity & access (IAM) — see `docs/IAM.md`
+- Self sign-up with email verification + approval, sign-in by email or User ID, mandatory TOTP MFA for admins, recovery codes, password reset, My Account, Users & Access console, roles/permissions, Security Centre, signed append-only audit log. Cloudflare API only (FastAPI reference not extended).
+- Deploy needs: `LEADLENS_SECRET_KEY` secret + `migrations/0001_iam.sql` on D1 (additive; ends current sessions). Email provider and Turnstile optional (free); without email, messages wait in the Super Admin's outbox.
+- Tests: `cd cloudflare && npm run dev` then `npm run test:iam` (21) and `npm test` (56 legacy).
 
 ## How to resume
 1. Read this file, then only the files for the task at hand (module map in `docs/ARCHITECTURE.md`).

@@ -5,11 +5,14 @@
 //  - new row ids are allocated up front (one batched MAX(id) read), so code can use them immediately.
 // Converts datetimes, JSON and booleans at the boundary and fills column defaults (generated model.json).
 import model from "./model.json";
+import { IAM_COLUMNS, IAM_DEFAULTS } from "./iam/model";
 
 export type Row = Record<string, any>;
 type Kind = "datetime" | "json" | "bool" | "number" | "int" | "text";
 const COLS = model.columns as Record<string, Record<string, Kind>>;
 const DEFAULTS = model.defaults as Record<string, Record<string, unknown>>;
+for (const [tb, c] of Object.entries(IAM_COLUMNS)) COLS[tb] = { ...(COLS[tb] || {}), ...c };
+for (const [tb, d] of Object.entries(IAM_DEFAULTS)) DEFAULTS[tb] = { ...(DEFAULTS[tb] || {}), ...d };
 const ONUPDATE = model.onupdate as Record<string, string[]>;
 export const QUERY_LIMIT = 50;
 
@@ -65,6 +68,10 @@ export class Db {
   pending: Record<string, Row[]> = {};
   /** Per-request lookup cache filled in bulk by batch jobs (imports) so services skip per-row queries. */
   memo = new Map<string, any>();
+
+  /** Request context for audit rows and keys (set by app.ts). */
+  env?: Env;
+  meta?: { ip: string | null; ua: string; device: string; location: string | null };
 
   constructor(public d1: D1Database) {}
 

@@ -1,7 +1,9 @@
 import { createContext, useContext, useEffect, useState } from "react";
 import { Navigate, NavLink, Route, Routes, useLocation, useNavigate } from "react-router-dom";
-import { api, DEMO, demo, getToken, setToken, User } from "./api";
-import Login from "./pages/Login";
+import { api, can, DEMO, demo, getToken, setToken, User } from "./api";
+import Login, { ForgotPassword, Register, ResetPassword, VerifyEmail } from "./pages/Auth";
+import Account from "./pages/Account";
+import { IamAudit, IamUser, IamUsers, Roles, SecurityCentre } from "./pages/Iam";
 import ChangePassword from "./pages/ChangePassword";
 import Dashboard from "./pages/Dashboard";
 import Leads from "./pages/Leads";
@@ -12,7 +14,7 @@ import Risk from "./pages/Risk";
 import Reports from "./pages/Reports";
 import Team from "./pages/Team";
 import DataControl from "./pages/DataControl";
-import { Audit, Catalog, Settings, Users } from "./pages/Admin";
+import { Catalog, Settings } from "./pages/Admin";
 import CommandK from "./components/CommandK";
 import { Logo, useTheme } from "./components/ui";
 import { Footer, Icon, NavGroup, NavItem, useTip, Watermark } from "./components/chrome";
@@ -25,10 +27,11 @@ export default function App() {
   const [ready, setReady] = useState(false);
   const nav = useNavigate();
   useEffect(() => {
-    if (!getToken()) { setReady(true); return; }
-    api<User>("/auth/me").then(setUser).catch(() => setToken(null)).finally(() => setReady(true));
+    if (DEMO && !getToken()) { setReady(true); return; }
+    // The session is an HttpOnly cookie, so just ask the server who we are.
+    api<User>(DEMO ? "/auth/me" : "/account/me").then(setUser).catch(() => setUser(null)).finally(() => setReady(true));
   }, []);
-  const logout = () => { setToken(null); setUser(null); nav("/login"); };
+  const logout = () => { if (!DEMO) api("/auth/logout", { method: "POST" }).catch(() => {}); setToken(null); setUser(null); nav("/login"); };
   const [snapAt, setSnapAt] = useState("");
   useEffect(() => { if (DEMO) demo().then((m) => setSnapAt(m.SNAPSHOT_AT)); }, []);
   const [modal, setModal] = useState<{ title: string; text: string } | null>(null);
@@ -45,9 +48,18 @@ export default function App() {
     return () => window.removeEventListener("demo-text", h);
   }, []);
   if (!ready) return <div className="center muted">Loading…</div>;
-  if (!user) return <><Watermark /><Routes><Route path="*" element={<Login onLogin={(u) => { setUser(u); nav("/"); }} />} /></Routes><Footer /></>;
+  const onLogin = (u: User) => { if (DEMO) { setUser(u); nav("/"); return; } api<User>("/account/me").then((m) => { setUser(m); nav("/"); }).catch(() => setUser(u)); };
+  if (!user) return <><Watermark /><Routes>
+    <Route path="/register" element={<Register />} />
+    <Route path="/verify-email" element={<VerifyEmail />} />
+    <Route path="/forgot-password" element={<ForgotPassword />} />
+    <Route path="/reset-password" element={<ResetPassword />} />
+    <Route path="*" element={<Login onLogin={onLogin} />} />
+  </Routes><Footer /></>;
   if (user.must_change_password && !DEMO) return <><Watermark /><ChangePassword forced onDone={() => setUser({ ...user, must_change_password: false })} /><Footer /></>;
+  if (!DEMO && user.mfa_required && !user.mfa_enabled) return <><Watermark /><main className="main" style={{ maxWidth: 980, margin: "0 auto" }}><Account forceMfa onUser={setUser} /></main><Footer /></>;
   const admin = user.role === "admin";
+  const iam = can(user, "manage_users"), sec = can(user, "manage_security"), rolesPerm = can(user, "manage_roles");
   return (
     <Ctx.Provider value={{ user, logout }}>
       <Watermark />
@@ -68,23 +80,26 @@ export default function App() {
               <NavItem bind={bind} to="/risk" icon="risk" label="Revenue at Risk" tip="Leads and learners flagged as at risk, with the reason." />
               <NavItem bind={bind} to="/reports" icon="reports" label="Reports" tip="Ready-made reports to view and export." />
             </NavGroup>
-            {admin && <NavGroup bind={bind} icon="admin" label="Admin" tip="Data uploads, users, course catalog, settings and audit log." paths={["/admin"]}>
-              <NavItem bind={bind} to="/admin/data" icon="data" label="Data Control Centre" tip="Upload the daily Salesforce reports and review imports." />
-              <NavItem bind={bind} to="/admin/users" icon="users" label="Users" tip="Add ISMs, reset passwords and set roles." />
-              <NavItem bind={bind} to="/admin/catalog" icon="catalog" label="Course Catalog" tip="Courses and SKUs used to match leads." />
-              <NavItem bind={bind} to="/admin/settings" icon="settings" label="Settings & Integrations" tip="App settings, time zone and connections." />
-              <NavItem bind={bind} to="/admin/audit" icon="audit" label="Audit Log" tip="Who changed what, and when." />
+            <NavItem bind={bind} to="/account" icon="key" label="My Account" tip="Profile, password, authenticator app, sessions and your data." />
+            {(admin || iam || sec || rolesPerm) && <NavGroup bind={bind} icon="admin" label="Admin" tip="Data uploads, users and access, security, course catalog, settings and audit log." paths={["/admin"]}>
+              {admin && <NavItem bind={bind} to="/admin/data" icon="data" label="Data Control Centre" tip="Upload the daily Salesforce reports and review imports." />}
+              {iam && <NavItem bind={bind} to="/admin/users" icon="users" label="Users & Access" tip="Approve sign-ups, invite people, block, reset passwords and MFA." />}
+              {(iam || rolesPerm) && <NavItem bind={bind} to="/admin/roles" icon="team" label="Roles & Permissions" tip="Built-in and custom roles and what each can do." />}
+              {sec && <NavItem bind={bind} to="/admin/security" icon="admin" label="Security Centre" tip="Sign-in activity, alerts, locked accounts, sessions and the email outbox." />}
+              {admin && <NavItem bind={bind} to="/admin/catalog" icon="catalog" label="Course Catalog" tip="Courses and SKUs used to match leads." />}
+              {admin && <NavItem bind={bind} to="/admin/settings" icon="settings" label="Settings & Integrations" tip="App settings, time zone and connections." />}
+              {sec && <NavItem bind={bind} to="/admin/audit" icon="audit" label="Audit Log" tip="Who changed what, and when. Signed and append-only." />}
             </NavGroup>}
           </nav>
           <button className="collapse hide-phone" onClick={() => { hideTip(); toggleMini(); }} aria-expanded={!mini}
             {...bind(mini ? "Expand menu" : "Collapse menu", mini ? "Show the full menu with labels." : "Fold the menu to icons to give the page more room.")}>
             <Icon name={mini ? "expand" : "collapse"} /><span className="lbl">Collapse menu</span></button>
-          <div className="me" {...(mini ? bind(user.full_name, `${admin ? "Admin" : "ISM"}. Expand the menu for theme, password and sign out.`) : {})}>
+          <div className="me" {...(mini ? bind(user.full_name, `${admin ? "Super Admin" : (user.iam_role || "ISM").replace(/_/g, " ")}. Expand the menu for theme, account and sign out.`) : {})}>
             <div className="avatar">{user.full_name.split(" ").map((w) => w[0]).join("").slice(0, 2).toUpperCase()}</div><div className="meinfo">
             <div>{user.full_name}</div>
-            <div className="muted">{admin ? "Admin" : "ISM"}</div>
+            <div className="muted">{admin ? "Super Admin" : (user.iam_role || "ism").replace(/_/g, " ")}{user.user_code ? ` · ${user.user_code}` : ""}</div>
             <div className="row" style={{ gap: 12, marginTop: 6 }}><button className="link small" onClick={toggleTheme}>{theme === "dark" ? "Light mode" : "Dark mode"}</button>
-            <NavLink className="link small" to="/password">Change password</NavLink>
+            <NavLink className="link small" to="/account">Account</NavLink>
             <button className="link small" onClick={logout}>Sign out</button></div>
           </div></div>
         </aside>
@@ -104,13 +119,17 @@ export default function App() {
             <Route path="/risk" element={<Risk />} />
             <Route path="/reports" element={<Reports />} />
             <Route path="/password" element={<ChangePassword onDone={() => {}} />} />
+            <Route path="/account" element={<Account onUser={setUser} />} />
             {admin && <>
               <Route path="/admin/data" element={<DataControl />} />
-              <Route path="/admin/users" element={<Users />} />
               <Route path="/admin/catalog" element={<Catalog />} />
               <Route path="/admin/settings" element={<Settings />} />
-              <Route path="/admin/audit" element={<Audit />} />
             </>}
+            {iam && <Route path="/admin/users" element={<IamUsers />} />}
+            {iam && <Route path="/admin/users/:id" element={<IamUser />} />}
+            {(iam || rolesPerm) && <Route path="/admin/roles" element={<Roles />} />}
+            {sec && <Route path="/admin/security" element={<SecurityCentre />} />}
+            {sec && <Route path="/admin/audit" element={<IamAudit />} />}
             <Route path="*" element={<Navigate to="/" />} />
           </Routes>
           <Footer />
