@@ -176,10 +176,10 @@ export default function Login({ onLogin }: { onLogin: (u: User) => void }) {
     const left = appr.until ? Math.max(0, Math.ceil((appr.until - Date.now()) / 1000)) : 0;
     void tick;
     return (
-      <AuthShell title="Approve this sign-in" sub="We sent a sign-in request to LeadLens on your other signed-in device, such as your phone or laptop.">
+      <AuthShell title="Approve this sign-in" sub="We sent a notification to your phone and to LeadLens on your other signed-in devices.">
         {(appr.state === "sending" || appr.state === "waiting") && <>
           <div className="approval-wait"><span className="pulse" /> <b>Waiting for your approval</b>{appr.state === "waiting" && <span className="muted"> · {left}s</span>}</div>
-          <p className="small muted">Open LeadLens on that device and tap <b>Approve</b>.</p>
+          <p className="small muted">Tap <b>Approve</b> on the notification. No notification? Use your authenticator code below.</p>
         </>}
         {appr.state === "expired" && <div className="alert warn">The request timed out before it was approved.</div>}
         {appr.state === "denied" && <div className="alert bad">The sign-in was denied on your other device.</div>}
@@ -200,7 +200,7 @@ export default function Login({ onLogin }: { onLogin: (u: User) => void }) {
           ? <><label>Recovery code</label><input value={code} onChange={(e) => setCode(e.target.value)} autoComplete="off" placeholder="xxxx-xxxx-xxxx" required autoFocus /></>
           : <><label>6-digit code</label><input inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} required autoFocus /></>}
         {step.canRemember && <label className="row small" style={{ fontWeight: 400 }}><input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} style={{ width: "auto" }} /> Remember this device for 30 days</label>}
-        {appr.state === "none" && <div className="alert small">You're not signed in to LeadLens on another device, so enter the code from your authenticator app.</div>}
+        {appr.state === "none" && <div className="alert small">No phone is set up for approvals yet, so enter the code from your authenticator app. After you sign in, turn on approvals in My Account → Security on your phone.</div>}
         {err && <div className="alert bad">{err}</div>}
         {info && <div className="alert ok">{info}</div>}
         <p><button disabled={busy}>{busy ? "Checking…" : "Verify"}</button></p>

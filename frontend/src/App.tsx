@@ -3,6 +3,7 @@ import { Navigate, NavLink, Route, Routes, useLocation, useNavigate } from "reac
 import { api, can, DEMO, demo, getToken, setToken, User } from "./api";
 import Login, { ForgotPassword, Register, ResetPassword, VerifyEmail } from "./pages/Auth";
 import Account from "./pages/Account";
+import Approve from "./pages/Approve";
 import { IamAudit, IamUser, IamUsers, Roles, SecurityCentre } from "./pages/Iam";
 import ChangePassword from "./pages/ChangePassword";
 import Dashboard from "./pages/Dashboard";
@@ -55,6 +56,7 @@ export default function App() {
   const onLogin = (u: User) => { if (DEMO) { setUser(u); nav("/"); return; } api<User>("/account/me").then((m) => { setUser(m); nav("/"); }).catch(() => setUser(u)); };
   if (!user) return <><Watermark /><Routes>
     <Route path="/register" element={<Register />} />
+    <Route path="/approve" element={<Approve />} />
     <Route path="/verify-email" element={<VerifyEmail />} />
     <Route path="/forgot-password" element={<ForgotPassword />} />
     <Route path="/reset-password" element={<ResetPassword />} />
@@ -125,6 +127,7 @@ export default function App() {
             <Route path="/reports" element={<Reports />} />
             <Route path="/password" element={<ChangePassword onDone={() => {}} />} />
             <Route path="/account" element={<Account onUser={setUser} />} />
+            <Route path="/approve" element={<div className="auth-page"><Approve /></div>} />
             {admin && <>
               <Route path="/admin/data" element={<DataControl />} />
               <Route path="/admin/catalog" element={<Catalog />} />

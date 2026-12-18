@@ -6,6 +6,7 @@ import { getConfig } from "../config";
 import { Db, Row, iso, now } from "../db";
 import { HttpError, Router, V, json, readJson } from "../http";
 import { USER_ROLE_SQL, userOut } from "../iam/out";
+import { endpointAllowed, pushToUser, vapidKeys } from "../iam/webpush";
 import { appUrl, checkPassword, fullName, limit, loginEvent, notify, sendEmail, setStatus } from "../iam/services";
 import { EMAIL_RE, checkSecondFactor, confirmEnroll, issueToken, replaceRecoveryCodes, startEnroll } from "./iam_auth";
 
@@ -162,6 +163,38 @@ export function iamAccountRoutes(r: Router, db: Db) {
     await audit(db, u.id, "recovery_codes_regenerated", "user", u.id);
     await notify(db, env, u, "security_mfa", "New recovery codes were created. The old ones no longer work.");
     return { ok: true, recovery_codes: codes };
+  });
+
+  // ------------------------------------------------ phones that get sign-in approval notifications
+  r.get("/api/account/push/key", async ({ env }) => ({ public_key: (await vapidKeys(db, env)).publicKey }));
+  r.get("/api/account/push-devices", async ({ req }) => {
+    const u = await me(req);
+    return db.raw("SELECT id, label, created_at, last_used_at FROM push_devices WHERE user_id = ? ORDER BY id DESC", u.id);
+  });
+  r.post("/api/account/push-devices", async ({ req, env }) => {
+    const u = await me(req);
+    const { v } = new V(await readJson(req)).str("endpoint", { req: true, max: 1000 }).str("p256dh", { req: true, max: 200 }).str("auth", { req: true, max: 100 })
+      .str("label", { max: 120 }).done();
+    if (!endpointAllowed(v.endpoint, env)) throw new HttpError(422, "This browser's notification service is not supported");
+    await db.exec("DELETE FROM push_devices WHERE endpoint = ?", v.endpoint);
+    if (Number(await db.scalar("SELECT count(*) FROM push_devices WHERE user_id = ? AND endpoint <> ?", u.id, v.endpoint)) >= 5) throw new HttpError(409, "Remove a phone first (up to 5)");
+    await db.exec("INSERT INTO push_devices (user_id, endpoint, p256dh, auth, label, created_at, failures) VALUES (?,?,?,?,?,?,0)",
+      u.id, v.endpoint, v.p256dh, v.auth, (v.label || db.meta?.device || "Phone").slice(0, 120), now().toISOString());
+    await audit(db, u.id, "push_device_added", "user", u.id, { label: v.label || db.meta?.device });
+    await notify(db, env, u, "security_push_device", "A device was added for sign-in approvals.");
+    return { ok: true };
+  }, 201);
+  r.post("/api/account/push-devices/{id}/delete", async ({ req, params }) => {
+    const u = await me(req);
+    await db.exec("DELETE FROM push_devices WHERE id = ? AND user_id = ?", Number(params.id) || 0, u.id);
+    await audit(db, u.id, "push_device_removed", "user", u.id);
+    return { ok: true };
+  });
+  r.post("/api/account/push-devices/test", async ({ req, env }) => {
+    const u = await me(req);
+    await limit(db, `push-test:${u.id}`, 10, 3600, "Too many test notifications. Try again later");
+    const sent = await pushToUser(db, env, u.id, { kind: "test", title: "LeadLens", body: "Sign-in approvals will appear here." }, appUrl(env, req));
+    return { ok: true, sent };
   });
 
   r.get("/api/account/sessions", async ({ req }) => {

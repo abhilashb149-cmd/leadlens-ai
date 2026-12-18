@@ -4,6 +4,7 @@ import { api, download, fmt, User } from "../api";
 import { Badge, Card, Err, KV, useAction, useAsync } from "../components/ui";
 import { useReauth } from "../components/Reauth";
 import { MfaEnroll, PasswordFields, RecoveryCodes } from "./Auth";
+import PhoneApprovals from "../components/PhoneApprovals";
 
 const STATUS_TONE: Record<string, string> = { active: "ok", pending_verification: "warn", pending_approval: "warn", locked: "bad", blocked: "bad", suspended: "bad", deactivated: "neutral", deletion_requested: "warn", deleted: "bad" };
 export const StatusBadge = ({ s }: { s?: string }) => <Badge tone={STATUS_TONE[s || ""] || "neutral"}>{(s || "unknown").replace(/_/g, " ")}</Badge>;
@@ -103,6 +104,7 @@ function Security({ u, refresh, guard }: { u: User; refresh: () => Promise<void>
           <p className="small muted">Works with Google Authenticator, Microsoft Authenticator and other TOTP apps. Passkeys are planned.</p>
         </>}
     </Card>
+    <PhoneApprovals />
     <Card title="Change password">
       <form onSubmit={changePw}>
         <label>Current password</label><input type="password" value={cur} onChange={(e) => setCur(e.target.value)} autoComplete="current-password" required />

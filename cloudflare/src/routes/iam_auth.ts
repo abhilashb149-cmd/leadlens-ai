@@ -7,6 +7,7 @@ import { Db, Row, iso, now, sha } from "../db";
 import { HttpError, Router, V, intParam, json, readJson } from "../http";
 import { base32, decrypt, encrypt, newRecoveryCodes, normRecovery, randomBytes, verifyTotp } from "../iam/crypto";
 import { USER_ROLE_SQL, userOut } from "../iam/out";
+import { pushToUser } from "../iam/webpush";
 import { appUrl, captchaEnabled, checkCaptcha, checkPassword, fullName, hit, hits, limit, loginEvent, notify, sendEmail, setStatus } from "../iam/services";
 
 export const EMAIL_RE = /^[^@\s<>"']{1,64}@[^@\s<>"']+\.[^@\s<>"']{2,}$/;
@@ -334,18 +335,26 @@ export function iamAuthRoutes(r: Router, db: Db) {
   // request pops up on any device where the person is already signed in to LeadLens; the code stays the fallback.
   const otherSessions = (u: Row) => db.scalar("SELECT count(*) FROM sessions WHERE user_id = ? AND kind = 'full' AND expires_at > ?", u.id, now().toISOString());
 
-  r.post("/api/auth/mfa/approval/request", async ({ req }) => {
+  r.post("/api/auth/mfa/approval/request", async ({ req, env }) => {
     const body = await readJson(req);
     const u = await pendingSession(db, body?.mfa_token, ["mfa"]);
-    if (Number(await otherSessions(u)) === 0) return { available: false };
+    const phones = Number(await db.scalar("SELECT count(*) FROM push_devices WHERE user_id = ?", u.id));
+    if (Number(await otherSessions(u)) === 0 && phones === 0) return { available: false };
     if (await hits(db, `approval:${u.s_sid}`, 600) >= 5) throw new HttpError(429, "Too many approval requests. Enter the code from your authenticator app");
     await hit(db, `approval:${u.s_sid}`);
     await db.exec("UPDATE login_approvals SET status = 'expired' WHERE pending_sid = ? AND status = 'pending'", u.s_sid);
     const secs = Number((await getConfig(db)).iam_login_approval_seconds || 60);
+    const tapToken = randomToken(24);  // travels only inside the encrypted phone notification
     const a = await db.insert("login_approvals", { user_id: u.id, pending_sid: u.s_sid, device: db.meta!.device, ip: db.meta!.ip, location: db.meta!.location,
-      expires_at: new Date(Date.now() + secs * 1000) });
+      expires_at: new Date(Date.now() + secs * 1000), push_token_hash: await sha(tapToken) });
     await loginEvent(db, u.id, "approval_requested", { severity: "info" });
-    return { available: true, approval_id: a.id, expires_at: iso(a.expires_at), seconds: secs };
+    let pushed = 0;
+    if (phones) {
+      await db.commit();  // the approval must exist before the phone can answer it
+      pushed = await pushToUser(db, env, u.id, { kind: "login_approval", id: a.id, t: tapToken, device: a.device, location: a.location,
+        at: new Date().toISOString(), expires_at: iso(a.expires_at) }, appUrl(env, req));
+    }
+    return { available: true, approval_id: a.id, expires_at: iso(a.expires_at), seconds: secs, phones: pushed };
   });
 
   r.post("/api/auth/mfa/approval/status", async ({ req }) => {
@@ -360,6 +369,28 @@ export function iamAuthRoutes(r: Router, db: Db) {
     }
     if (a.status === "pending" && new Date(a.expires_at).getTime() < Date.now()) { await db.update("login_approvals", a, { status: "expired" }); return { status: "expired" }; }
     return { status: a.status };  // pending | denied | expired
+  });
+
+  // Approve / Deny straight from the phone notification (or the page it opens), without being signed in there.
+  async function byToken(id: unknown, t: unknown) {
+    if (typeof t !== "string" || t.length < 20) throw new HttpError(404, "This sign-in request was not found");
+    const a = await db.first("login_approvals", "SELECT * FROM login_approvals WHERE id = ? AND push_token_hash = ?", Number(id) || 0, await sha(t));
+    if (!a) throw new HttpError(404, "This sign-in request was not found");
+    return a;
+  }
+  r.post("/api/auth/approvals/by-token", async ({ req, env }) => {
+    const body = await readJson(req);
+    await limit(db, `appr-tok:${db.meta?.ip}`, 30, 600, "Too many attempts. Try again later");
+    const a = await byToken(body?.id, body?.t);
+    const open = a.status === "pending" && new Date(a.expires_at).getTime() > Date.now();
+    if (body?.decision === undefined)  // just look
+      return { status: open ? "pending" : a.status === "pending" ? "expired" : a.status, device: a.device, location: a.location, created_at: iso(a.created_at), expires_at: iso(a.expires_at) };
+    if (!open) throw new HttpError(409, "This sign-in request has expired");
+    const ok = body.decision === "approve";
+    await db.update("login_approvals", a, { status: ok ? "approved" : "denied", decided_at: now(), decided_sid: "phone" });
+    await audit(db, a.user_id, ok ? "login_approved" : "login_denied", "user", a.user_id, { approval_id: a.id, device: a.device, location: a.location, via: "phone" });
+    if (!ok) { const u = await loadUser(db, "u.id = ?", a.user_id); if (u) await notify(db, env, u, "security_login_denied", `You denied a sign-in to LeadLens from ${a.device || "a new device"}. If that wasn't you, change your password.`); }
+    return { ok: true, status: ok ? "approved" : "denied" };
   });
 
   r.get("/api/auth/approvals/pending", async ({ req }) => {
