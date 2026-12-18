@@ -126,7 +126,8 @@ export function DealCard({ l, reload }: { l: any; reload: () => void }) {
         <div><label>Collected so far (₹)</label><input type="number" min={0} value={ca} onChange={(e) => setCa(e.target.value)} /></div>
       </div>
       {n(dv) != null && <p className="small muted">Still to collect: {money(Math.max(0, (n(dv) || 0) - (n(ca) || 0)))}</p>}
-      <p><button disabled={a.busy} onClick={() => a.run(() => api(`/leads/${l.id}/deal`, { method: "PATCH", body: { deal_value: n(dv), collected_amount: n(ca) } })).then((ok) => ok && reload())}>Save</button></p>
+      <p className="small muted">Deal value is an estimate. Once a payment is added below, the collected amount comes from the payment records.</p>
+      <p><button disabled={a.busy} onClick={() => a.run(() => api(`/leads/${l.id}/deal`, { method: "PATCH", body: { deal_value: n(dv), ...(n(ca) !== n(l.collected_amount) ? { collected_amount: n(ca) } : {}) } })).then((ok) => ok && reload())}>Save</button></p>
       {a.view}
     </Card>
   );

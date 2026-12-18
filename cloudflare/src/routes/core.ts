@@ -5,8 +5,7 @@ import { DEFAULTS, getConfig, setConfig } from "../config";
 import { Db, Row, iso, now } from "../db";
 import { HttpError, Router, V, intParam, readJson } from "../http";
 import { SalesforceUrlError, normalise, validateHost } from "../sfurl";
-import { scanTatBreaches } from "../services/leads";
-import { refreshPromiseStatus } from "../services/followups";
+import { runJobs } from "../services/jobs";
 
 const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 
@@ -126,9 +125,11 @@ export function coreRoutes(r: Router, db: Db) {
 
   r.post("/api/admin/jobs/run", async ({ req }) => {
     const admin = await requireAdmin(db, req);
-    const res = { tat_breaches: await scanTatBreaches(db, await getConfig(db)), promises_marked_broken: await refreshPromiseStatus(db) };
-    await audit(db, admin.id, "jobs_run", "system", null, res);
-    return res;
+    const res = await runJobs(db, "manual", admin.id);
+    if (!res.ok) throw new HttpError(500, `Monitors failed: ${res.error}`);
+    const { ok, ...counts } = res;
+    await audit(db, admin.id, "jobs_run", "system", null, counts);
+    return counts;
   });
 
   r.get("/api/admin/integrations", async ({ req }) => {

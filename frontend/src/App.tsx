@@ -15,6 +15,7 @@ import Risk from "./pages/Risk";
 import Reports from "./pages/Reports";
 import Team from "./pages/Team";
 import DataControl from "./pages/DataControl";
+import Duplicates from "./pages/Duplicates";
 import { Catalog, Settings } from "./pages/Admin";
 import CommandK from "./components/CommandK";
 import ApprovalPrompt from "./components/ApprovalPrompt";
@@ -96,6 +97,7 @@ export default function App() {
               {iam && <NavItem bind={bind} to="/admin/users" icon="users" label="Users & Access" tip="Approve sign-ups, invite people, block, reset passwords and MFA." />}
               {(iam || rolesPerm) && <NavItem bind={bind} to="/admin/roles" icon="team" label="Roles & Permissions" tip="Built-in and custom roles and what each can do." />}
               {sec && <NavItem bind={bind} to="/admin/security" icon="admin" label="Security Centre" tip="Sign-in activity, alerts, locked accounts, sessions and the email outbox." />}
+              {admin && <NavItem bind={bind} to="/admin/duplicates" icon="team" label="Duplicate Leads" tip="Leads that share an email or phone. Merge them or keep them apart." />}
               {admin && <NavItem bind={bind} to="/admin/catalog" icon="catalog" label="Course Catalog" tip="Courses and SKUs used to match leads." />}
               {admin && <NavItem bind={bind} to="/admin/settings" icon="settings" label="Settings & Integrations" tip="App settings, time zone and connections." />}
               {sec && <NavItem bind={bind} to="/admin/audit" icon="audit" label="Audit Log" tip="Who changed what, and when. Signed and append-only." />}
@@ -131,6 +133,7 @@ export default function App() {
             {admin && <>
               <Route path="/admin/data" element={<DataControl />} />
               <Route path="/admin/catalog" element={<Catalog />} />
+              <Route path="/admin/duplicates" element={<Duplicates />} />
               <Route path="/admin/settings" element={<Settings />} />
             </>}
             {iam && <Route path="/admin/users" element={<IamUsers />} />}

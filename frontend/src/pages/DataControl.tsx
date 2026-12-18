@@ -2,6 +2,7 @@ import { useState } from "react";
 import { DEMO, api, download, fmt } from "../api";
 import { runImport, uploadReport } from "../importer";
 import { Badge, Card, Err, useAction, useAsync } from "../components/ui";
+import { DataHealth } from "../components/datahub";
 
 export default function DataControl() {
   const fields = useAsync(() => api("/imports/fields"));
@@ -30,6 +31,7 @@ export default function DataControl() {
       <p className="muted">Daily Salesforce report uploads (CSV/XLSX). Upload → map columns → preview & validate → import. Re-importing the same data is safe (idempotent); older reports never overwrite newer data.</p>
       {a.view}
       {status && <div className="alert info">{status}</div>}
+      {!DEMO && <DataHealth />}
       <Card title="1. Upload report">
         <div className="row"><input type="file" accept=".csv,.xlsx" style={{ maxWidth: 360 }} onChange={(e) => setFile(e.target.files?.[0] || null)} />
           <button disabled={!file || a.busy} onClick={upload}>Upload</button></div>

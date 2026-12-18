@@ -72,7 +72,7 @@ export const quoteOut = (q: Row) => ({ id: q.id, sku: q.sku, amount: svc.money(q
 
 const courseOut = (c: Row) => ({ id: c.id, sku: c.sku, name: c.name, eligibility: c.eligibility, curriculum: c.curriculum, duration: c.duration,
   exam_details: c.exam_details, batch_info: c.batch_info, policies: c.policies, list_price: c.list_price === null ? null : svc.money(c.list_price),
-  currency: c.currency, is_active: !!c.is_active, verified_at: iso(c.verified_at) });
+  currency: c.currency, is_active: !!c.is_active, verified_at: iso(c.verified_at), aliases: Array.isArray(c.aliases) ? c.aliases : [] });
 
 const ISM_FIELDS = new Set(["preferred_channel", "preferred_contact_time", "learner_profile"]);
 const SF_ID = /^[A-Za-z0-9_\-]{3,64}$/;

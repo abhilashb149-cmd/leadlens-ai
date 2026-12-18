@@ -19,6 +19,12 @@ export const IAM_COLUMNS: Record<string, Record<string, Kind>> = {
   status_history: t("id:int user_id:int old_status:text new_status:text reason:text actor_id:int at:datetime"),
   admin_notes: t("id:int user_id:int author_id:int note:text at:datetime"),
   deletion_requests: t("id:int user_id:int requested_by_id:int reason:text status:text created_at:datetime decided_by_id:int decided_at:datetime purge_after:datetime"),
+  job_runs: t("id:int job:text trigger:text actor_id:int started_at:datetime finished_at:datetime status:text result:json error:text"),
+  payments: t(`id:int lead_id:int kind:text amount:number currency:text due_date:datetime paid_at:datetime method:text reference:text
+    instalment_no:int note:text created_by_id:int created_at:datetime voided_at:datetime voided_by_id:int void_reason:text`),
+  lead_aliases: t("id:int sf_lead_id:text lead_id:int created_at:datetime"),
+  lead_merges: t("id:int kept_lead_id:int merged_lead_id:int merged_sf_lead_id:text decision:text snapshot:json moved:json actor_id:int created_at:datetime note:text undone_at:datetime undone_by_id:int"),
+  course_catalog: t("aliases:json"),
   email_outbox: t("id:int to_email:text subject:text body:text purpose:text created_at:datetime sent_at:datetime provider_status:text"),
 };
 
@@ -35,4 +41,8 @@ export const IAM_DEFAULTS: Record<string, Record<string, unknown>> = {
   deletion_requests: { status: "pending", created_at: "$now" },
   email_outbox: { created_at: "$now" },
   login_approvals: { status: "pending", created_at: "$now" },
+  job_runs: { status: "running", started_at: "$now" },
+  payments: { currency: "INR", created_at: "$now" },
+  lead_aliases: { created_at: "$now" },
+  lead_merges: { created_at: "$now" },
 };

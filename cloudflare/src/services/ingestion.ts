@@ -120,14 +120,19 @@ export async function processBatch(db: Db, batch: Row, mapping: Row, cfg: Row, a
   const keys = [...new Set(vs.map(v => v.sf_record?.record_key).filter(Boolean))];
   const chatNames = await Promise.all(vs.filter(v => v.chat_transcript).map(async v => "Chat " + (await sha(v.chat_transcript)).slice(0, 12)));
   const names = [...new Set([...vs.map(v => v.conversation_name).filter(Boolean), ...chatNames])];
-  const [l1, l2, isms, c1, c2] = await db.many([
+  const [l1, l2, isms, c1, c2, al] = await db.many([
     ["leads", `SELECT * FROM leads WHERE sf_lead_id IN ${inList}`, JSON.stringify(lids)],
     ["leads", `SELECT * FROM leads WHERE email IN ${inList} OR phone IN ${inList} ORDER BY id`, JSON.stringify(emails), JSON.stringify(phones)],
     ["users", "SELECT * FROM users WHERE role = 'ism'"],
     ["conversations", `SELECT * FROM conversations WHERE sf_record_key IN ${inList}`, JSON.stringify(keys)],
-    ["conversations", `SELECT * FROM conversations WHERE conversation_name IN ${inList}`, JSON.stringify(names)]]);
+    ["conversations", `SELECT * FROM conversations WHERE conversation_name IN ${inList}`, JSON.stringify(names)],
+    // Salesforce IDs of leads that an admin merged into another lead: their rows now update the kept lead.
+    ["leads", `SELECT leads.*, a.sf_lead_id AS alias_sf FROM lead_aliases a JOIN leads ON leads.id = a.lead_id WHERE a.sf_lead_id IN ${inList}`,
+      JSON.stringify(lids)]]);
   const leadMap = new Map<number, Row>();
-  for (const l of [...l1, ...l2]) if (!leadMap.has(l.id)) leadMap.set(l.id, l);
+  const aliasOf: [string, number][] = [];
+  for (const l of al) { aliasOf.push([l.alias_sf, l.id]); delete l.alias_sf; }
+  for (const l of [...l1, ...l2, ...al]) if (!leadMap.has(l.id)) leadMap.set(l.id, l);
   const convMap = new Map<number, Row>();
   for (const c of [...c1, ...c2]) if (!convMap.has(c.id)) convMap.set(c.id, c);
   const leadIds = [...leadMap.keys()], convIds = [...convMap.keys()];
@@ -150,6 +155,7 @@ export async function processBatch(db: Db, batch: Row, mapping: Row, cfg: Row, a
   const st = o.state ? { ...newState(), ...o.state } : newState();
   const ctx: Ctx = { db, batch, cfg, actor, transcriptFile, st, leads: [...leadMap.values()],
     bySf: new Map([...leadMap.values()].filter(l => l.sf_lead_id).map(l => [l.sf_lead_id, l])), isms, convs: [...convMap.values()] };
+  for (const [sf, id] of aliasOf) ctx.bySf.set(sf, leadMap.get(id)!);
   const results: Row[] = [];
   for (let i = 0; i < rows.length; i++) {
     const res = await processRow(ctx, nums[i], rows[i], norm[i]);

@@ -19,7 +19,8 @@ const PAGES: { title: string; to: string; words: string; admin?: boolean }[] = [
   { title: "Users & Access", to: "/admin/users", words: "users isms add invite approve block reset password mfa roles", admin: true },
   { title: "Security Centre", to: "/admin/security", words: "security sign-in alerts locked sessions outbox", admin: true },
   { title: "My Account", to: "/account", words: "account profile password authenticator mfa sessions" },
-  { title: "Course Catalog", to: "/admin/catalog", words: "courses catalog sku price", admin: true },
+  { title: "Course Catalog", to: "/admin/catalog", words: "courses catalog sku price upload csv", admin: true },
+  { title: "Duplicate Leads", to: "/admin/duplicates", words: "duplicate merge same email phone learner", admin: true },
   { title: "Settings & Integrations", to: "/admin/settings", words: "settings integrations time zone config salesforce connection", admin: true },
   { title: "Audit Log", to: "/admin/audit", words: "audit log history changes", admin: true },
 ];

@@ -77,6 +77,8 @@ export function insightRoutes(r: Router, db: Db) {
     if (lead.stage !== "CONVERTED") throw new HttpError(409, "Deal value can only be recorded on a Converted lead");
     const { set } = new V(await readJson(req)).num("deal_value", { ge: 0, le: 1e10 }).num("collected_amount", { ge: 0, le: 1e10 })
       .str("currency", { max: 3, pattern: /^[A-Z]{3}$/ }).done();
+    if ("collected_amount" in set && await db.scalar("SELECT COUNT(*) FROM payments WHERE lead_id = ? AND kind IN ('received','refund') AND voided_at IS NULL", lead.id))
+      throw new HttpError(409, "Collected amount comes from the payment records on this lead; add or void a payment instead");
     const upd: Row = {};
     if ("deal_value" in set) upd.estimated_value = set.deal_value;
     if ("collected_amount" in set) upd.collected_amount = set.collected_amount;

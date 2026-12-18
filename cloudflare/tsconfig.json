@@ -3,5 +3,5 @@
     "target": "ES2022", "module": "ES2022", "moduleResolution": "Bundler", "strict": true, "noImplicitAny": false,
     "resolveJsonModule": true, "skipLibCheck": true, "lib": ["ES2022"], "types": ["@cloudflare/workers-types"], "noEmit": true
   },
-  "include": ["src", "functions"]
+  "include": ["src", "functions", "scheduler"]
 }
