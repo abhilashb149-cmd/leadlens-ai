@@ -13,6 +13,8 @@ import Reports from "./pages/Reports";
 import Team from "./pages/Team";
 import DataControl from "./pages/DataControl";
 import { Audit, Catalog, Settings, Users } from "./pages/Admin";
+import CommandK from "./components/CommandK";
+import { Logo, useTheme } from "./components/ui";
 
 const Ctx = createContext<{ user: User | null; logout: () => void }>({ user: null, logout: () => {} });
 export const useUser = () => useContext(Ctx).user!;
@@ -30,6 +32,8 @@ export default function App() {
   useEffect(() => { if (DEMO) demo().then((m) => setSnapAt(m.SNAPSHOT_AT)); }, []);
   const [modal, setModal] = useState<{ title: string; text: string } | null>(null);
   const [menu, setMenu] = useState(false);  // phone layout: the menu folds away
+  const [cmdk, setCmdk] = useState(false);
+  const [theme, toggleTheme] = useTheme();
   const loc = useLocation();
   useEffect(() => setMenu(false), [loc.pathname]);
   useEffect(() => {
@@ -45,12 +49,16 @@ export default function App() {
     <Ctx.Provider value={{ user, logout }}>
       <div className="shell">
         <aside className={`side${menu ? " open" : ""}`}>
-          <div className="brandrow"><div className="brand">LeadLens<span>.AI</span></div>
+          <div className="brandrow"><div className="brand"><Logo /><div>LeadLens<span>.AI</span></div></div>
             <button className="menubtn" aria-expanded={menu} aria-label="Menu" onClick={() => setMenu(!menu)}>{menu ? "✕" : "☰"}</button></div>
           <div className="tag">See Every Lead. Understand Every Conversation. Improve Every Conversion.</div>
+          <div className="row hide-phone" style={{ gap: 6 }}>
+            <button className="iconbtn" onClick={() => setCmdk(true)}>Search <span className="kbd" style={{ background: "#1c2030" }}>Ctrl K</span></button>
+            <button className="iconbtn" aria-label="Toggle dark mode" onClick={toggleTheme}>{theme === "dark" ? "Light" : "Dark"}</button>
+          </div>
           <nav>
-            <NavLink to="/" end>Dashboard</NavLink>
-            <NavLink to="/team">Team dashboard</NavLink>
+            <NavLink to="/" end>Today</NavLink>
+            <NavLink to="/team">Team pulse</NavLink>
             <NavLink to="/leads">Leads</NavLink>
             <NavLink to="/followups">Follow-up Promises</NavLink>
             <NavLink to="/transcripts">Call Transcripts</NavLink>
@@ -68,8 +76,9 @@ export default function App() {
           <div className="me">
             <div>{user.full_name}</div>
             <div className="muted">{admin ? "Admin" : "ISM"}</div>
+            <div className="row" style={{ gap: 12, marginTop: 6 }}><button className="link small" onClick={toggleTheme}>{theme === "dark" ? "Light mode" : "Dark mode"}</button>
             <NavLink className="link small" to="/password">Change password</NavLink>
-            <button className="link" onClick={logout}>Sign out</button>
+            <button className="link small" onClick={logout}>Sign out</button></div>
           </div>
         </aside>
         <main className="main">
@@ -97,6 +106,13 @@ export default function App() {
             <Route path="*" element={<Navigate to="/" />} />
           </Routes>
         </main>
+        <nav className="tabbar" aria-label="Main">
+          <NavLink to="/" end>Today</NavLink>
+          <NavLink to="/leads">Leads</NavLink>
+          <NavLink to="/team">Team</NavLink>
+          <a href="#search" onClick={(e) => { e.preventDefault(); setCmdk(true); }}>Search</a>
+        </nav>
+        <CommandK open={cmdk} setOpen={setCmdk} />
       </div>
     </Ctx.Provider>
   );

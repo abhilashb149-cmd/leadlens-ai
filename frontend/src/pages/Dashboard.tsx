@@ -3,17 +3,37 @@ import { api, fmt } from "../api";
 import { Badge, Card, Err, Loading, useAsync } from "../components/ui";
 import { useUser } from "../App";
 
+const greet = () => { const h = new Date().getHours(); return h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening"; };
+
 export default function Dashboard() {
   const user = useUser();
   const s = useAsync(() => api("/leads/summary"));
   const risk = useAsync(() => api("/revenue-at-risk"));
   const fu = useAsync(() => api("/followups/tracker"));
   const notes = useAsync(() => api("/notifications"));
+  // "Call next": TAT breaches first, then broken promises, then high-urgency revenue at risk. Each item comes straight from an existing tracker.
+  const queue: { key: string; id: number; name: string; tag: string; tone: string; why: string }[] = [
+    ...(s.data?.tat_alerts || []).map((x: any) => ({ key: `t${x.lead_id}`, id: x.lead_id, name: x.name, tone: x.state === "breached" ? "hot" : "warm",
+      tag: x.state === "breached" ? "TAT breached" : `TAT ${Math.round(x.minutes_remaining)} min`, why: "New lead with no first call attempt yet." })),
+    ...(fu.data?.broken_promises || []).map((x: any) => ({ key: `p${x.id}`, id: x.lead_id, name: `Lead #${x.lead_id}`, tone: "hot", tag: "Promise broken",
+      why: `Promised: ${x.text}${x.promised_for ? ` (for ${fmt(x.promised_for)})` : ""}` })),
+    ...(risk.data?.items || []).filter((x: any) => x.urgency === "high").map((x: any, i: number) => ({ key: `r${i}`, id: x.lead_id, name: x.lead_name, tone: "warm", tag: "At risk", why: x.reason })),
+  ].filter((q, i, all) => all.findIndex((o) => o.id === q.id) === i);
   return (
     <>
-      <h1>Welcome, {user.full_name}</h1>
+      <div className="eyebrow">{new Date().toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "short" })}</div>
+      <h1>{greet()}, {user.full_name.split(" ")[0]}</h1>
       <p className="muted">{user.role === "admin" ? "All leads" : "Your assigned leads"} across the nine stages.</p>
       <Err e={s.error} /><Loading on={s.loading} />
+      {queue.length > 0 && <section style={{ marginBottom: 16 }}>
+        <div className="eyebrow" style={{ margin: "6px 0 8px" }}>Call next</div>
+        <div className="grid" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(260px, 1fr))", gap: 10 }}>{queue.slice(0, 6).map((q) => (
+          <div key={q.key} className="queue">
+            <div className="row" style={{ justifyContent: "space-between", flexWrap: "nowrap" }}><b>{q.name}</b><span className={`qtag ${q.tone}`}>{q.tag}</span></div>
+            <div className="why">{q.why}</div>
+            <Link className="btn" style={{ textAlign: "center", minHeight: 44, display: "grid", placeItems: "center" }} to={`/leads/${q.id}`}>Open lead and call prep</Link>
+          </div>))}</div>
+      </section>}
       <div className="stages">
         {s.data?.stages.map((x: any) => (
           <Link key={x.code} className="stage" to={`/leads?stage=${x.code}`}><span className="muted small">{x.label}</span><b>{x.count}</b></Link>
