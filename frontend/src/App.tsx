@@ -17,7 +17,7 @@ import DataControl from "./pages/DataControl";
 import { Catalog, Settings } from "./pages/Admin";
 import CommandK from "./components/CommandK";
 import { Logo, useTheme } from "./components/ui";
-import { Footer, Icon, NavGroup, NavItem, useTip, Watermark } from "./components/chrome";
+import { Footer, groupOf, Icon, NavGroup, NavItem, useTip, Watermark } from "./components/chrome";
 
 const Ctx = createContext<{ user: User | null; logout: () => void }>({ user: null, logout: () => {} });
 export const useUser = () => useContext(Ctx).user!;
@@ -39,9 +39,12 @@ export default function App() {
   const [mini, setMini] = useState(() => localStorage.getItem("ll_nav_mini") === "1");  // desktop: sidebar folded to icons
   const toggleMini = () => setMini((m) => { localStorage.setItem("ll_nav_mini", m ? "0" : "1"); return !m; });
   const { bind, node: tipNode, hide: hideTip } = useTip();
+  const [group, setGroup] = useState(() => groupOf(window.location.pathname));
+  const grp = (g: string) => ({ open: group === g, onToggle: () => setGroup(group === g ? "" : g) });
   const [theme, toggleTheme] = useTheme();
   const loc = useLocation();
   useEffect(() => setMenu(false), [loc.pathname]);
+  useEffect(() => { const g = groupOf(loc.pathname); if (g) setGroup(g); }, [loc.pathname]);
   useEffect(() => {
     const h = (e: Event) => setModal((e as CustomEvent).detail);
     window.addEventListener("demo-text", h);
@@ -66,22 +69,25 @@ export default function App() {
       <div className={`shell${mini ? " mini" : ""}`}>
         <aside className={`side${menu ? " open" : ""}`} onScroll={hideTip}>
           <div className="brandrow"><div className="brand"><Logo /><div>LeadLens<span>.AI</span></div></div>
+            <button className="collapse hide-phone" onClick={() => { hideTip(); toggleMini(); }} aria-expanded={!mini} aria-label={mini ? "Expand menu" : "Collapse menu"}
+              {...bind(mini ? "Expand menu" : "Collapse menu", mini ? "Show the full menu with labels." : "Fold the menu to icons to give the page more room.")}>
+              <Icon name={mini ? "expand" : "collapse"} /></button>
             <button className="menubtn" aria-expanded={menu} aria-label="Menu" onClick={() => setMenu(!menu)}>{menu ? "✕" : "☰"}</button></div>
           <div className="tag">See Every Lead. Understand Every Conversation. Improve Every Conversion.</div>
-          <nav key={loc.pathname.split("/")[1]}>
+          <nav>
             <NavItem bind={bind} to="/" end icon="today" label="Today" tip="Your call queue and what needs attention today." />
             <NavItem bind={bind} to="/team" icon="team" label="Team pulse" tip="Team KPIs, targets and pace, leaderboard, why we lose and changes since the last upload." />
-            <NavGroup bind={bind} icon="work" label="Leads & calls" tip="Leads, follow-up promises and call transcripts." paths={["/leads", "/followups", "/transcripts"]}>
+            <NavGroup bind={bind} icon="work" label="Leads & calls" tip="Leads, follow-up promises and call transcripts." {...grp("work")}>
               <NavItem bind={bind} to="/leads" icon="leads" label="Leads" tip="Search and filter every lead, open its timeline and update its stage." />
               <NavItem bind={bind} to="/followups" icon="followups" label="Follow-up Promises" tip="Callbacks and promises made to learners, with due and overdue ones." />
               <NavItem bind={bind} to="/transcripts" icon="transcripts" label="Call Transcripts" tip="Read call transcripts and add missing ones." />
             </NavGroup>
-            <NavGroup bind={bind} icon="insights" label="Insights" tip="Revenue at risk and ready-made reports." paths={["/risk", "/reports"]}>
+            <NavGroup bind={bind} icon="insights" label="Insights" tip="Revenue at risk and ready-made reports." {...grp("insights")}>
               <NavItem bind={bind} to="/risk" icon="risk" label="Revenue at Risk" tip="Leads and learners flagged as at risk, with the reason." />
               <NavItem bind={bind} to="/reports" icon="reports" label="Reports" tip="Ready-made reports to view and export." />
             </NavGroup>
             <NavItem bind={bind} to="/account" icon="key" label="My Account" tip="Profile, password, authenticator app, sessions and your data." />
-            {(admin || iam || sec || rolesPerm) && <NavGroup bind={bind} icon="admin" label="Admin" tip="Data uploads, users and access, security, course catalog, settings and audit log." paths={["/admin"]}>
+            {(admin || iam || sec || rolesPerm) && <NavGroup bind={bind} icon="admin" label="Admin" tip="Data uploads, users and access, security, course catalog, settings and audit log." {...grp("admin")}>
               {admin && <NavItem bind={bind} to="/admin/data" icon="data" label="Data Control Centre" tip="Upload the daily Salesforce reports and review imports." />}
               {iam && <NavItem bind={bind} to="/admin/users" icon="users" label="Users & Access" tip="Approve sign-ups, invite people, block, reset passwords and MFA." />}
               {(iam || rolesPerm) && <NavItem bind={bind} to="/admin/roles" icon="team" label="Roles & Permissions" tip="Built-in and custom roles and what each can do." />}
@@ -91,9 +97,6 @@ export default function App() {
               {sec && <NavItem bind={bind} to="/admin/audit" icon="audit" label="Audit Log" tip="Who changed what, and when. Signed and append-only." />}
             </NavGroup>}
           </nav>
-          <button className="collapse hide-phone" onClick={() => { hideTip(); toggleMini(); }} aria-expanded={!mini}
-            {...bind(mini ? "Expand menu" : "Collapse menu", mini ? "Show the full menu with labels." : "Fold the menu to icons to give the page more room.")}>
-            <Icon name={mini ? "expand" : "collapse"} /><span className="lbl">Collapse menu</span></button>
           <div className="me" {...(mini ? bind(user.full_name, `${admin ? "Super Admin" : (user.iam_role || "ISM").replace(/_/g, " ")}. Expand the menu for theme, account and sign out.`) : {})}>
             <div className="avatar">{user.full_name.split(" ").map((w) => w[0]).join("").slice(0, 2).toUpperCase()}</div><div className="meinfo">
             <div>{user.full_name}</div>

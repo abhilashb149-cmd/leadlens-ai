@@ -60,18 +60,17 @@ export function Footer() {
   return <footer className="sitefoot">© <b>LeadLens<span>.AI</span></b> | Internal Use Only</footer>;
 }
 
-// A collapsible menu group; opens by itself when it holds the current page.
-export function NavGroup({ icon, label, tip, paths, bind, children }: { icon: keyof typeof P; label: string; tip: string; paths: string[];
-  bind: ReturnType<typeof useTip>["bind"]; children: React.ReactNode }) {
-  const here = paths.some((p) => window.location.pathname === p || window.location.pathname.startsWith(p + "/"));
-  const key = `ll_nav_${label}`;
-  const [open, setOpen] = useState(() => here || localStorage.getItem(key) === "1");
-  const isOpen = open || here;
-  const toggle = () => { const v = !isOpen; setOpen(v); localStorage.setItem(key, v ? "1" : "0"); };
-  return <div className={`navgroup${isOpen ? " open" : ""}${here ? " here" : ""}`}>
-    <button type="button" className="grouphead" aria-expanded={isOpen} onClick={toggle} {...bind(label, tip)}>
+// A collapsible menu group. Only one group is open at a time, so the menu always fits the screen.
+export function NavGroup({ icon, label, tip, open, onToggle, bind, children }: { icon: keyof typeof P; label: string; tip: string; open: boolean;
+  onToggle: () => void; bind: ReturnType<typeof useTip>["bind"]; children: React.ReactNode }) {
+  return <div className={`navgroup${open ? " open" : ""}`}>
+    <button type="button" className="grouphead" aria-expanded={open} onClick={onToggle} {...bind(label, tip)}>
       <Icon name={icon} /><span className="lbl">{label}</span><svg className="chev lbl" width="14" height="14" viewBox="0 0 24 24" fill="none"
         stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg></button>
     <div className="groupbody">{children}</div>
   </div>;
 }
+
+export const groupOf = (path: string) =>
+  ["/leads", "/followups", "/transcripts"].some((p) => path.startsWith(p)) ? "work" : ["/risk", "/reports"].some((p) => path.startsWith(p)) ? "insights"
+    : path.startsWith("/admin") ? "admin" : "";
