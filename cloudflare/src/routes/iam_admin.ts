@@ -74,7 +74,7 @@ export function iamAdminRoutes(r: Router, db: Db) {
   // ---------------------------------------------------------------- users
   const SORTS: Record<string, string> = { name: "u.full_name", email: "u.email", created: "u.created_at", last_login: "u.last_login_at", status: "u.status", role: "u.iam_role" };
   function userFilter(url: URL): [string, unknown[]] {
-    const w: string[] = ["1=1"], a: unknown[] = [];
+    const w: string[] = ["u.status <> 'unclaimed'"], a: unknown[] = [];  // unclaimed = ISM data kept, no login yet
     const q = (url.searchParams.get("q") || "").trim().toLowerCase().slice(0, 100);
     if (q) { w.push("(lower(u.full_name) LIKE ? OR u.email LIKE ? OR lower(u.user_code) LIKE ? OR u.mobile LIKE ?)"); a.push(...Array(4).fill(`%${q}%`)); }
     for (const [p, col] of [["status", "u.status"], ["role", "u.iam_role"], ["country", "u.country"]] as const) {

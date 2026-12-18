@@ -189,11 +189,4 @@ def integrations(admin: User = Depends(require_admin), db: Session = Depends(get
                          "notes": c.notes} for c in rows],
         "adapters": [
             {"name": "salesforce_report_upload", "status": "active", "detail": "Daily CSV/XLSX uploads"},
-            {"name": "salesforce_api", "status": "blocked_pending_approval",
-             "detail": "OAuth adapter scaffolded; requires company approval, a Connected App and least-privilege "
-                       "credentials. Not active."},
-            {"name": "dialer_api", "status": "blocked_pending_approval",
-             "detail": "For transcripts held by the calling platform; requires provider access and approval."},
-            {"name": "browser_assisted", "status": "disabled",
-             "detail": "Limited approved fallback only; never uses copied cookies or passwords."},
         ]}

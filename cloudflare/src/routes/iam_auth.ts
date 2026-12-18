@@ -150,6 +150,20 @@ export function iamAuthRoutes(r: Router, db: Db) {
     await checkPassword(env, cfg, v.password, [v.first_name, v.last_name, email.split("@")[0]]);
     const msg = { ok: true, message: "Check your inbox: if this email can be used, we have sent a verification link." };
     const existing = await db.first("users", "SELECT * FROM users WHERE email = ? OR pending_email = ?", email, email);
+    if (existing && existing.status === "unclaimed" && existing.email === email) {
+      // An ISM's leads were kept under this email; signing up claims them. Email verification still proves it is theirs.
+      await db.update("users", existing, { full_name: fullName(v.first_name.trim(), v.last_name.trim()), first_name: v.first_name.trim(),
+        last_name: v.last_name.trim(), mobile: v.mobile?.trim() || null, country: v.country?.trim() || null, role: "ism", iam_role: "standard",
+        password_hash: await hashPassword(v.password), status: "pending_verification", must_change_password: false, mfa_enabled: false,
+        registered_ip: db.meta!.ip, registered_ua: db.meta!.ua, terms_accepted_at: now(), privacy_accepted_at: now(), password_changed_at: now(),
+        email_verified_at: null, deleted_at: null, purge_after: null });
+      await db.insert("status_history", { user_id: existing.id, old_status: "unclaimed", new_status: "pending_verification", reason: "self sign-up (claimed)", actor_id: existing.id });
+      const token = await issueToken(db, existing.id, "verify_email", 24 * 60);
+      await sendEmail(db, env, email, "Verify your LeadLens email", `Hi ${existing.first_name},\n\nConfirm your email to finish creating your LeadLens account `
+        + `(your User ID is ${existing.user_code}):\n${appUrl(env, req)}/verify-email?token=${token}\n\nThe link works once and expires in 24 hours.`, "verify_email");
+      await audit(db, existing.id, "user_registered", "user", existing.id, { claimed: true, mobile_given: !!v.mobile, country_given: !!v.country });
+      return msg;
+    }
     if (existing) {  // same answer as success, so sign-up cannot be used to find out who has an account
       await sendEmail(db, env, email, "LeadLens sign-up attempt", "Someone tried to create a LeadLens account with this email. You already have one. "
         + `If you forgot your password, use ${appUrl(env, req)}/forgot-password.`, "register_duplicate");

@@ -138,9 +138,6 @@ export function coreRoutes(r: Router, db: Db) {
         scopes: c.scopes, has_credentials: !!c.encrypted_credentials, notes: c.notes })),
       adapters: [
         { name: "salesforce_report_upload", status: "active", detail: "Daily CSV/XLSX uploads" },
-        { name: "salesforce_api", status: "blocked_pending_approval", detail: "OAuth adapter scaffolded; requires company approval, a Connected App and least-privilege credentials. Not active." },
-        { name: "dialer_api", status: "blocked_pending_approval", detail: "For transcripts held by the calling platform; requires provider access and approval." },
-        { name: "browser_assisted", status: "disabled", detail: "Limited approved fallback only; never uses copied cookies or passwords." },
       ],
     };
   });
