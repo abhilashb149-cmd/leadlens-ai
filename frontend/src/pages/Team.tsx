@@ -40,12 +40,11 @@ export default function Team() {
   const [from, to] = range(preset, cf, ct);
   const d = useAsync(() => api(`/dashboard/management?${new URLSearchParams({ from, to, age: String(age), ...(owner ? { owner_id: owner } : {}) })}`), [from, to, owner, age]);
   const today = useAsync(() => Promise.all([api("/leads/summary").catch(() => null), api("/followups/tracker").catch(() => null)]));
+  const listQs = (stage: string) => `/leads?${new URLSearchParams({ stage, ...(from && { from }), ...(to && { to }), ...(owner && { owner_id: owner }) })}`;
   const r = d.data, t = r?.totals, total = t?.leads || 0, valid = total - (t?.junk || 0);
   const rate = (o: any) => (o.total - (o.junk || 0) > 0 ? o.converted / (o.total - (o.junk || 0)) : 0);
   const best = Math.max(0.0001, ...(r?.by_owner || []).map(rate));
   const topId = r?.by_owner?.length ? [...r.by_owner].filter((o: any) => o.total >= 5).sort((a: any, b: any) => rate(b) - rate(a))[0]?.owner_id : null;
-  const stuckBy: Record<string, number> = {};
-  (r?.ageing || []).forEach((x: any) => { stuckBy[x.owner] = (stuckBy[x.owner] || 0) + 1; });
   const lost = (r?.lost || []).map((x: any) => ({ ...x, theme: themeOf(x.reason, x.picked) }));
   const picked = lost.filter((x: any) => x.picked).length;
   const themes = Object.entries(lost.reduce((m: any, x: any) => ({ ...m, [x.theme]: (m[x.theme] || 0) + 1 }), {})).sort((a: any, b: any) => b[1] - a[1]) as [string, number][];
@@ -62,7 +61,7 @@ export default function Team() {
     `Converted from these leads: ${t.converted} (${pct(t.converted, valid)})`,
     `Closed in the period (by close date): ${t.closed_in_period}, revenue ${money(t.revenue_in_period)}, collected ${money(t.collected_in_period)}`,
     `Lost: ${t.lost}. Top reasons: ${themes.slice(0, 3).map(([k, n]) => `${k} ${n}`).join(", ") || "none"}`,
-    `Going cold (${age}+ days): ${r.ageing.length}`,
+    `Going cold (${age}+ days): ${r.ageing_total ?? r.ageing.length}`,
     ``, `By ISM:`, ...r.by_owner.map((o: any) => `- ${o.owner}: ${o.total} leads, ${o.converted} converted (${pct(o.converted, o.total - (o.junk || 0))}), ${o.closed_in_period} closed in period, ${o.lost} lost`),
   ].join("\n") : "";
   const copy = () => navigator.clipboard?.writeText(summary()).then(() => { setCopied(true); setTimeout(() => setCopied(false), 2000); }).catch(() => {});
@@ -98,8 +97,8 @@ export default function Team() {
             {needs && <span className="small" style={{ color: "#e4e1d8" }}>{needs.tat} TAT alerts · {needs.broken} broken promises · {needs.overdue} overdue tasks</span>}</div>
         </div>
         <Card title="Lead river" actions={<span className="small muted">Where the {total} leads stand now. Click a band to open them.</span>}>
-          <div className="river">{r.funnel.filter((f: any) => f.n).map((f: any) => <Link key={f.stage} to={`/leads?stage=${f.stage}`} title={`${f.label}: ${f.n}`} className={`s-${f.stage}`} style={{ flex: f.n }} />)}</div>
-          <div className="legend">{r.funnel.map((f: any) => <Link key={f.stage} to={`/leads?stage=${f.stage}`} style={{ borderLeftColor: SC[f.stage] || "var(--line)" }}>
+          <div className="river">{r.funnel.filter((f: any) => f.n).map((f: any) => <Link key={f.stage} to={listQs(f.stage)} title={`${f.label}: ${f.n}`} className={`s-${f.stage}`} style={{ flex: f.n }} />)}</div>
+          <div className="legend">{r.funnel.map((f: any) => <Link key={f.stage} to={listQs(f.stage)} style={{ borderLeftColor: SC[f.stage] || "var(--line)" }}>
             <span className="small" style={{ color: "var(--muted)" }}>{f.label}</span><b className="num">{f.n}</b><span className="small muted">{pct(f.n, total)}</span></Link>)}</div>
         </Card>
         <TargetsCard month={targetMonth} />
@@ -111,9 +110,10 @@ export default function Team() {
                 <td><div className="row" style={{ gap: 8, flexWrap: "nowrap" }}><Avatar name={o.owner || "?"} /><b style={{ whiteSpace: "nowrap" }}>{o.owner}</b>{o.owner_id === topId && c > 0 && <span className="top">★ top</span>}</div></td>
                 <td className="num">{o.total}</td>
                 <td><div className="row" style={{ gap: 6, flexWrap: "nowrap" }}><div className="bar" style={{ flex: 1 }}><i style={{ width: `${(100 * c) / best}%` }} /></div><span className="num">{pct(o.converted, o.total - (o.junk || 0))}</span></div></td>
-                <td className="num">{o.closed_in_period}</td><td className="num">{o.open}</td><td className="num">{o.lost}</td><td className="num muted">{o.junk || 0}</td><td className="num" style={{ color: (stuckBy[o.owner] || 0) >= 5 ? "var(--warn)" : undefined, fontWeight: (stuckBy[o.owner] || 0) >= 5 ? 700 : undefined }}>{stuckBy[o.owner] || 0}</td></tr>; })}</tbody></table></div>
+                <td className="num">{o.closed_in_period}</td><td className="num">{o.open}</td><td className="num">{o.lost}</td><td className="num muted">{o.junk || 0}</td><td className="num" style={{ color: (o.stuck || 0) >= 5 ? "var(--warn)" : undefined, fontWeight: (o.stuck || 0) >= 5 ? 700 : undefined }}>{o.stuck || 0}</td></tr>; })}</tbody></table></div>
           </Card>
           <Card title="Going cold" actions={<label className="small muted row" style={{ margin: 0, gap: 6 }}>Stuck after <input type="number" min={1} value={age} style={{ width: 64 }} onChange={(e) => setAge(Math.max(1, Number(e.target.value) || 7))} /> days</label>}>
+            {r.ageing_total > r.ageing.length && <p className="small muted" style={{ marginTop: 0 }}>{r.ageing_total} stuck; the {r.ageing.length} longest are listed.</p>}
             {r.ageing.length ? <div style={{ maxHeight: 420, overflow: "auto" }}>{[...r.ageing].sort((a: any, b: any) => b.days - a.days).map((x: any) => (
               <Link key={x.id} to={`/leads/${x.id}`} className="cold"><span className={`days num ${x.days >= age * 2 ? "hot" : "warm"}`}>{x.days}d</span>
                 <span style={{ flex: 1 }}><b>{x.name}</b><span className="small muted" style={{ display: "block" }}>{x.status} · {x.owner || "Unassigned"}</span></span>
@@ -121,7 +121,7 @@ export default function Team() {
               : <span className="muted small">Nothing stuck. Stage age builds up as you upload the report each day.</span>}
           </Card>
         </div>
-        <Card title="Why we lose" kind="calculated" actions={<span className="small muted">{lost.length} lost leads · Lost = {r.lost_rule}</span>}>
+        <Card title="Why we lose" kind="calculated" actions={<span className="small muted">{t.lost} lost leads{lost.length < t.lost ? ` (latest ${lost.length} shown)` : ""} · Lost = {r.lost_rule}</span>}>
           <p className="small muted" style={{ margin: 0 }}>A reason picked by the ISM comes first ({picked} of {lost.length} picked); otherwise keywords in the pain points from the latest call. Click a theme to see the leads and their words.</p>
           <div className="chips">{themes.map(([k, n]) => <button key={k} className={`chip${theme === k ? " on" : ""}`} aria-pressed={theme === k} onClick={() => setTheme(theme === k ? "" : k)}>{k} <span className="n num">{n}</span></button>)}</div>
           {quote && <blockquote className="evidence">“{(quote.picked_note || quote.reason).slice(0, 260)}{(quote.picked_note || quote.reason).length > 260 ? "…" : ""}”<span className="small" style={{ display: "block", color: "var(--warn)", marginTop: 4 }}>{quote.theme} · <Link to={`/leads/${quote.id}`}>{quote.name}</Link> · latest call pain points</span></blockquote>}

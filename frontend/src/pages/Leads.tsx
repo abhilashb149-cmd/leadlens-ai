@@ -8,7 +8,10 @@ export default function Leads() {
   const stage = sp.get("stage") || "";
   const [q, setQ] = useState(sp.get("q") || "");
   const page = Number(sp.get("page") || 1);
-  const r = useAsync(() => api(`/leads?${new URLSearchParams({ ...(stage && { stage }), ...(sp.get("q") && { q: sp.get("q")! }), page: String(page) })}`), [stage, sp.get("q"), page]);
+  // Period and ISM filters arrive from Team pulse links, so the list matches the count that was clicked.
+  const extra = Object.fromEntries(["from", "to", "owner_id"].filter((k) => sp.get(k)).map((k) => [k, sp.get(k)!]));
+  const r = useAsync(() => api(`/leads?${new URLSearchParams({ ...(stage && { stage }), ...(sp.get("q") && { q: sp.get("q")! }), ...extra, page: String(page) })}`), [stage, sp.get("q"), page, JSON.stringify(extra)]);
+  const clearExtra = () => { const n = new URLSearchParams(sp); ["from", "to", "owner_id", "page"].forEach((k) => n.delete(k)); setSp(n); };
   const set = (k: string, v: string) => { const n = new URLSearchParams(sp); v ? n.set(k, v) : n.delete(k); if (k !== "page") n.delete("page"); setSp(n); };
   return (
     <>
@@ -21,6 +24,7 @@ export default function Leads() {
         <input style={{ maxWidth: 320 }} placeholder="Search name, email, phone, Lead ID" value={q} onChange={(e) => setQ(e.target.value)} />
         <button>Search</button>
       </form>
+      {Object.keys(extra).length > 0 && <div className="alert small">Filtered from Team pulse:{extra.from || extra.to ? ` created ${extra.from || "start"} to ${extra.to || "today"}` : ""}{extra.owner_id ? ` · ${r.data?.items?.[0]?.owner_name || "one ISM"}` : ""}. <button className="link small" onClick={clearExtra}>Show all leads</button></div>}
       <Err e={r.error} /><Loading on={r.loading} />
       {r.data && <div className="card tablewrap">
         <table>

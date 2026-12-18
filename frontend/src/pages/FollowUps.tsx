@@ -1,11 +1,11 @@
 import { Link } from "react-router-dom";
 import { api, fmt } from "../api";
-import { Badge, Card, Err, useAsync } from "../components/ui";
+import { Badge, Card, Err, Loading, useAsync } from "../components/ui";
 
 function T({ rows, cols }: { rows: any[]; cols: [string, (r: any) => any][] }) {
   if (!rows.length) return <span className="muted">None</span>;
   return <table><thead><tr><th>Lead</th>{cols.map(([h]) => <th key={h}>{h}</th>)}</tr></thead>
-    <tbody>{rows.map((r) => <tr key={r.id}><td><Link to={`/leads/${r.lead_id}`}>#{r.lead_id}</Link></td>{cols.map(([h, f]) => <td key={h}>{f(r)}</td>)}</tr>)}</tbody></table>;
+    <tbody>{rows.map((r) => <tr key={r.id}><td><Link to={`/leads/${r.lead_id}`}>{r.lead_name || `Lead #${r.lead_id}`}</Link></td>{cols.map(([h, f]) => <td key={h}>{f(r)}</td>)}</tr>)}</tbody></table>;
 }
 
 export default function FollowUps() {
@@ -17,7 +17,7 @@ export default function FollowUps() {
     <>
       <h1>Follow-up Promise Tracker</h1>
       <p className="muted">Promises to learners, internal tasks and actual contact are tracked separately.</p>
-      <Err e={r.error} />
+      <Err e={r.error} /><Loading on={r.loading} />
       {d && <>
         <Card title="Adherence" kind="calculated"><p>{d.adherence.kept} of {d.adherence.due_promises} due promises kept ({d.adherence.kept_on_time} on time) — <b>{d.adherence.rate == null ? "—" : `${Math.round(d.adherence.rate * 100)}%`}</b></p></Card>
         <Card title="Broken / overdue promises"><T rows={d.broken_promises} cols={promise} /></Card>

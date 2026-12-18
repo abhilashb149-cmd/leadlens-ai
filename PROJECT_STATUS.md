@@ -2,6 +2,11 @@
 
 _Last updated: 2026-12-18 · Version 1.2.0 (IAM: sign-up, authenticator MFA, admin console; not deployed)_
 
+## 2026-12-18: Quality-control pass (consistency, permissions, registry)
+- Registry of every screen action with API, role and tests: `docs/FUNCTIONALITY_REGISTRY.md`. Metric formulas: `docs/METRICS.md`.
+- Fixed: Team pulse "All time" left out leads with no enquiry date (now matches Today and Leads); leaderboard Stuck was capped at the 100 listed leads (now counted in SQL); river bands now open Leads with the same period and ISM filter (`GET /api/leads?from&to`); follow-up tracker and Today "Call next" show lead names; Follow-ups page loading state; stale IAM test updated for the admin no-reconfirm decision.
+- New `backend/tests/test_reconciliation.py` (35, remote only): screen totals equal raw SQL counts, period filters agree, ISM isolation on every lead endpoint, admin-only endpoints refuse ISMs and anonymous callers.
+
 ## 2026-12-18: Identity & access (IAM) — see `docs/IAM.md`
 - Self sign-up with email verification + approval, sign-in by email or User ID, mandatory TOTP MFA for admins, recovery codes, password reset, My Account, Users & Access console, roles/permissions, Security Centre, signed append-only audit log. Cloudflare API only (FastAPI reference not extended).
 - Deploy needs: `LEADLENS_SECRET_KEY` secret + `migrations/0001_iam.sql` on D1 (additive; ends current sessions). Email provider and Turnstile optional (free); without email, messages wait in the Super Admin's outbox.
