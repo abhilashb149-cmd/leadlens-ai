@@ -8,6 +8,7 @@ import { HttpError, Router, V, intParam, readJson } from "../http";
 import { pushToUser } from "../iam/webpush";
 import { appUrl } from "../iam/services";
 import * as svc from "../services/leads";
+import { runJobs } from "../services/jobs";
 import { AUTOMATION_ACTIONS, AUTOMATION_RULES, applyAllocation, planAllocation, runAutomations } from "../services/ops";
 
 const ints = (x: unknown, max: number, field: string): number[] => {
@@ -160,10 +161,18 @@ export function opsRoutes(r: Router, db: Db) {
   });
 
   // ---------------------------------------------------------------- push reminders (Phase 3), called by the scheduler
-  r.post("/api/internal/push-reminders", async ({ req, env }) => {
+  const schedulerOnly = async (req: Request) => {
     const sent = req.headers.get("X-Scheduler-Token") || "";
     const row = (await db.raw("SELECT value FROM server_keys WHERE name = 'scheduler_token'"))[0];
     if (!row || sent.length !== String(row.value).length || !timingSafe(sent, String(row.value))) throw new HttpError(403, "Forbidden");
+  };
+  // The leadlens-scheduler Worker only keeps time: every 15 minutes it calls this, so the checks always run the app's current code.
+  r.post("/api/internal/run-jobs", async ({ req }) => {
+    await schedulerOnly(req);
+    return await runJobs(db, "schedule");
+  });
+  r.post("/api/internal/push-reminders", async ({ req, env }) => {
+    await schedulerOnly(req);
     const due = await db.all("notifications", `SELECT * FROM notifications WHERE kind IN ('task_reminder','task_escalation') AND pushed_at IS NULL
       AND created_at >= ? ORDER BY id LIMIT 8`, new Date(Date.now() - 2 * 3600_000));
     let pushed = 0;

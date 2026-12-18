@@ -1,9 +1,7 @@
-// leadlens-scheduler: a free Cloudflare cron Worker that runs the LeadLens background checks every 15 minutes
-// (late first calls, broken promises, follow-up reminders and escalation, active allocation and automation rules).
-// It uses the same D1 database and code as the app, and records each run in job_runs. Phone reminders are sent by
-// the app itself (it holds the push keys): the scheduler only asks it to, with a random token kept in the database.
-import { Db } from "../src/db";
-import { runJobs } from "../src/services/jobs";
+// leadlens-scheduler: a free Cloudflare cron Worker that keeps time for LeadLens. Every 15 minutes it asks the app to run
+// its background checks (late first calls, broken promises, follow-up reminders and escalation, active allocation and
+// automation rules), then to send due phone reminders. The checks run in the app, so they always use the app's current
+// code; the app records each run in job_runs. The two calls carry a random token kept in the database.
 
 async function schedulerToken(env: Env): Promise<string> {
   const a = new Uint8Array(32); crypto.getRandomValues(a);
@@ -13,25 +11,24 @@ async function schedulerToken(env: Env): Promise<string> {
   return row!.value;
 }
 
+async function failed(env: Env, error: string) {
+  const t = new Date().toISOString();
+  await env.DB.prepare("INSERT INTO job_runs (job, trigger, started_at, finished_at, status, error) VALUES ('monitors', 'schedule', ?, ?, 'failed', ?)")
+    .bind(t, t, error.slice(0, 500)).run();
+}
+
 export default {
   async scheduled(_ev: ScheduledController, env: Env, ctx: ExecutionContext) {
     ctx.waitUntil((async () => {
-      const db = new Db(env.DB);
-      db.env = env;
-      const res = await runJobs(db, "schedule");
-      if (!res.ok) return;
-      try { await db.commit(); } catch (e) {
-        const d2 = new Db(env.DB);
-        await d2.insert("job_runs", { job: "monitors", trigger: "schedule", finished_at: new Date(), status: "failed",
-          error: `Saving results failed: ${String((e as Error)?.message || e).slice(0, 400)}` });
-        await d2.commit();
-        return;
-      }
-      if (!env.APP_URL) return;
+      if (!env.APP_URL) { await failed(env, "APP_URL is not set on the scheduler"); return; }
+      const base = env.APP_URL.replace(/\/$/, "");
+      const headers = { "X-Scheduler-Token": await schedulerToken(env), "Content-Type": "application/json", "X-LeadLens": "1" };
       try {
-        await fetch(`${env.APP_URL.replace(/\/$/, "")}/api/internal/push-reminders`, { method: "POST",
-          headers: { "X-Scheduler-Token": await schedulerToken(env), "Content-Type": "application/json" }, body: "{}" });
-      } catch { /* reminders stay in the app's notifications; the next run tries the push again */ }
+        const r = await fetch(`${base}/api/internal/run-jobs`, { method: "POST", headers, body: "{}" });
+        if (!r.ok) await failed(env, `The app did not run the checks: HTTP ${r.status} ${(await r.text()).slice(0, 300)}`);
+      } catch (e) { await failed(env, `The app could not be reached: ${String((e as Error)?.message || e)}`); return; }
+      try { await fetch(`${base}/api/internal/push-reminders`, { method: "POST", headers, body: "{}" }); }
+      catch { /* reminders stay in the app's notifications; the next run tries the push again */ }
     })());
   },
   async fetch() { return new Response("LeadLens scheduler. Nothing to see here.", { status: 404 }); },

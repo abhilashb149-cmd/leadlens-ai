@@ -91,6 +91,9 @@ def test_push_reminder_endpoint_needs_the_scheduler_token(client, admin, asha):
     assert client.post("/api/internal/push-reminders", json={}, headers={"X-Scheduler-Token": "tok-124"}).status_code == 403
     r = client.post("/api/internal/push-reminders", json={}, headers={"X-Scheduler-Token": "tok-123"})
     assert r.status_code == 200 and r.json()["pushed"] == 0
+    assert client.post("/api/internal/run-jobs", json={}).status_code == 403
+    j = client.post("/api/internal/run-jobs", json={}, headers={"X-Scheduler-Token": "tok-123"})
+    assert j.status_code == 200 and j.json()["ok"] is True and "reminders" in j.json()
 
 
 def test_scorecards_and_coaching(client, admin, asha, ben):
