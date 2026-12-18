@@ -57,3 +57,18 @@ def test_lost_reason_picker_and_changes(client, admin, asha):
     assert d["totals"]["lost"] == 1 and d["lost"][0]["picked"] == "price"
     c = client.get("/api/changes", headers=admin)
     assert c.status_code == 200 and "items" in c.json() and "counts" in c.json()
+
+
+def test_platform_search(client, admin, asha, ben):
+    _load(client, admin)
+    r = client.get("/api/search", headers=admin, params={"q": "Ravi"}).json()
+    assert {l["name"] for l in r["leads"]} == {"Ravi Kumar"} and r["leads"][0]["owner"] == "Asha Rao"
+    tx = client.get("/api/search", headers=admin, params={"q": "EMI options"}).json()["transcripts"]
+    assert tx and tx[0]["name"] == "Ravi Kumar" and "EMI options" in tx[0]["snip"]
+    assert client.get("/api/search", headers=admin, params={"q": "98765"}).json()["leads"]
+    assert client.get("/api/search", headers=admin, params={"q": "Asha"}).json()["users"]
+    assert client.get("/api/search", headers=admin, params={"q": "converted"}).json()["leads"]
+    # an ISM sees only their own leads and no users
+    other = client.get("/api/search", headers=ben, params={"q": "Ravi"}).json()
+    assert other["leads"] == [] and other["transcripts"] == [] and other["users"] == []
+    assert client.get("/api/search", headers=admin, params={"q": "%"}).json()["leads"] == []

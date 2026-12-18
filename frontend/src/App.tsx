@@ -33,7 +33,6 @@ export default function App() {
   useEffect(() => { if (DEMO) demo().then((m) => setSnapAt(m.SNAPSHOT_AT)); }, []);
   const [modal, setModal] = useState<{ title: string; text: string } | null>(null);
   const [menu, setMenu] = useState(false);  // phone layout: the menu folds away
-  const [cmdk, setCmdk] = useState(false);
   const [mini, setMini] = useState(() => localStorage.getItem("ll_nav_mini") === "1");  // desktop: sidebar folded to icons
   const toggleMini = () => setMini((m) => { localStorage.setItem("ll_nav_mini", m ? "0" : "1"); return !m; });
   const { bind, node: tipNode, hide: hideTip } = useTip();
@@ -57,10 +56,6 @@ export default function App() {
           <div className="brandrow"><div className="brand"><Logo /><div>LeadLens<span>.AI</span></div></div>
             <button className="menubtn" aria-expanded={menu} aria-label="Menu" onClick={() => setMenu(!menu)}>{menu ? "✕" : "☰"}</button></div>
           <div className="tag">See Every Lead. Understand Every Conversation. Improve Every Conversion.</div>
-          <div className="row hide-phone tools" style={{ gap: 6 }}>
-            <button className="iconbtn" onClick={() => setCmdk(true)} {...bind("Search", "Find any lead, ISM or page. Shortcut: Ctrl K.")}><Icon name="search" size={15} /><span className="lbl">Search <span className="kbd" style={{ background: "#1c2030" }}>Ctrl K</span></span></button>
-            <button className="iconbtn" aria-label="Toggle dark mode" onClick={toggleTheme} {...bind(theme === "dark" ? "Light mode" : "Dark mode", "Switch the colour theme.")}><Icon name="theme" size={15} /><span className="lbl">{theme === "dark" ? "Light" : "Dark"}</span></button>
-          </div>
           <nav key={loc.pathname.split("/")[1]}>
             <NavItem bind={bind} to="/" end icon="today" label="Today" tip="Your call queue and what needs attention today." />
             <NavItem bind={bind} to="/team" icon="team" label="Team pulse" tip="Team KPIs, targets and pace, leaderboard, why we lose and changes since the last upload." />
@@ -94,6 +89,7 @@ export default function App() {
           </div></div>
         </aside>
         <main className="main">
+          <div className="topbar"><CommandK admin={admin} /></div>
           {DEMO && <div className="alert warn small">Demo mode: synthetic sample data from a snapshot taken {snapAt && new Date(snapAt).toLocaleString()} (times are frozen at that moment). Changes stay in this browser tab only. Uploads in the Data Control Centre are parsed and validated in your browser; nothing is sent anywhere.</div>}
           {modal && <div className="modalbg" onClick={() => setModal(null)}><div className="card modal" onClick={(e) => e.stopPropagation()}>
             <header><h3>{modal.title}</h3><div className="row"><button className="secondary" onClick={() => navigator.clipboard?.writeText(modal.text).catch(() => {})}>Copy</button><button onClick={() => setModal(null)}>Close</button></div></header>
@@ -123,9 +119,8 @@ export default function App() {
           <NavLink to="/" end>Today</NavLink>
           <NavLink to="/leads">Leads</NavLink>
           <NavLink to="/team">Team</NavLink>
-          <a href="#search" onClick={(e) => { e.preventDefault(); setCmdk(true); }}>Search</a>
+          <a href="#search" onClick={(e) => { e.preventDefault(); window.scrollTo({ top: 0 }); document.querySelector<HTMLInputElement>(".topsearch input")?.focus(); }}>Search</a>
         </nav>
-        <CommandK open={cmdk} setOpen={setCmdk} />
         {tipNode}
       </div>
     </Ctx.Provider>

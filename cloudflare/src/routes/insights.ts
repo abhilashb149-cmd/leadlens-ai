@@ -128,4 +128,42 @@ export function insightRoutes(r: Router, db: Db) {
     return { latest_upload: latest, previous_upload: previous, first_upload: !previous,
       counts: { new: count("new"), closed: count("closed"), lost: count("lost"), moved: count("moved") }, items };
   });
+
+  // ------------------------------------------------------------------ platform-wide search (top bar / Ctrl K)
+  r.get("/api/search", async ({ req, url }) => {
+    const user = await currentUser(db, req);
+    const q = (url.searchParams.get("q") || "").trim();
+    if (q.length < 2) return { q, leads: [], transcripts: [], followups: [], courses: [], users: [] };
+    if (q.length > 100) throw new HttpError(422, "q must be at most 100 characters");
+    const like = `%${q.replace(/[\\%_]/g, (c) => "\\" + c)}%`;
+    const digits = q.replace(/\D/g, "");
+    const phone = digits.length >= 6 ? `%${digits.slice(-10)}%` : "\u0000";
+    const [w, a] = leadScope(user);
+    const stages = Object.entries(svc.STAGE_LABELS).filter(([, v]) => v.toLowerCase().includes(q.toLowerCase())).map(([k]) => k);
+    const stageIn = stages.length ? `l.stage IN (${stages.map(() => "?").join(",")})` : "0";
+    const E = "ESCAPE '\\'";
+    const [leads, tx, promises, tasks, courses, users] = await db.many([
+      [null, `SELECT l.id, l.name, l.email, l.phone, l.stage, l.course_interest, l.sku, u.full_name AS owner FROM leads l LEFT JOIN users u ON u.id = l.owner_id
+              WHERE ${w} AND (l.name LIKE ? ${E} OR l.email LIKE ? ${E} OR l.phone LIKE ? ${E} OR l.sf_lead_id LIKE ? ${E} OR l.course_interest LIKE ? ${E}
+                OR l.sku LIKE ? ${E} OR u.full_name LIKE ? ${E} OR replace(replace(replace(l.phone, '+', ''), ' ', ''), '-', '') LIKE ? OR ${stageIn}
+                OR l.id IN (SELECT lead_id FROM conversations WHERE conversation_name LIKE ? ${E}))
+              ORDER BY l.stage_changed_at DESC LIMIT 12`, ...a, like, like, like, like, like, like, like, phone, ...stages, like],
+      [null, `SELECT c.lead_id, l.name, c.occurred_at, c.conversation_name, substr(t.content, max(1, instr(lower(t.content), lower(?)) - 60), 180) AS snip
+              FROM transcripts t JOIN conversations c ON c.id = t.conversation_id JOIN leads l ON l.id = c.lead_id
+              WHERE ${w} AND t.content LIKE ? ${E} ORDER BY c.occurred_at DESC LIMIT 8`, q, ...a, like],
+      [null, `SELECT p.lead_id, l.name, p.promise_text AS text, p.promised_for AS due, p.status FROM follow_up_promises p JOIN leads l ON l.id = p.lead_id
+              WHERE ${w} AND (p.promise_text LIKE ? ${E} OR l.name LIKE ? ${E}) ORDER BY p.made_at DESC LIMIT 6`, ...a, like, like],
+      [null, `SELECT t.lead_id, l.name, t.title AS text, t.due_at AS due, t.status FROM follow_up_tasks t JOIN leads l ON l.id = t.lead_id
+              WHERE ${w} AND (t.title LIKE ? ${E} OR l.name LIKE ? ${E}) ORDER BY t.due_at DESC LIMIT 6`, ...a, like, like],
+      [null, `SELECT id, name, sku, list_price, currency FROM course_catalog WHERE name LIKE ? ${E} OR sku LIKE ? ${E} ORDER BY name LIMIT 6`, like, like],
+      [null, `SELECT id, full_name, email, role, is_active FROM users WHERE ? = 1 AND (full_name LIKE ? ${E} OR email LIKE ? ${E} OR sf_user_name LIKE ? ${E})
+              ORDER BY full_name LIMIT 6`, isAdmin(user) ? 1 : 0, like, like, like]]);
+    return {
+      q,
+      leads: leads.map(l => ({ ...l, stage_label: svc.STAGE_LABELS[l.stage as string] ?? l.stage })),
+      transcripts: tx.map(t => ({ ...t, snip: String(t.snip || "").replace(/\s+/g, " ").trim() })),
+      followups: [...promises.map(p => ({ ...p, kind: "Promise" })), ...tasks.map(t => ({ ...t, kind: "Task" }))].slice(0, 8),
+      courses, users,
+    };
+  });
 }
