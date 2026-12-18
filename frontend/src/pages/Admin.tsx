@@ -1,31 +1,6 @@
 import { useState } from "react";
 import { api, fmt } from "../api";
-import { Badge, Card, Err, InlineAsk, Json, useAction, useAsync } from "../components/ui";
-
-export function Users() {
-  const r = useAsync(() => api("/users"));
-  const a = useAction();
-  const [f, setF] = useState({ email: "", full_name: "", password: "", sf_user_name: "" });
-  return (
-    <>
-      <h1>Users</h1>
-      <p className="muted">LeadLens has exactly one Admin. Only ISM accounts can be created here. "Salesforce name" must match the owner name in reports.</p>
-      {a.view}
-      <Card title="Add ISM"><div className="form">
-        {(["full_name", "email", "sf_user_name", "password"] as const).map((k) => <div key={k}><label>{k.replace(/_/g, " ")}</label><input type={k === "password" ? "password" : "text"} value={f[k]} onChange={(e) => setF({ ...f, [k]: e.target.value })} /></div>)}
-        <div><button disabled={a.busy} onClick={() => a.run(() => api("/users", { body: { ...f, sf_user_name: f.sf_user_name || null } }), "ISM created").then((ok) => { if (ok) { setF({ email: "", full_name: "", password: "", sf_user_name: "" }); r.reload(); } })}>Create</button></div>
-      </div><p className="small muted">Passwords: minimum 10 characters.</p></Card>
-      <Err e={r.error} />
-      <div className="card tablewrap"><table><thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Salesforce name</th><th>Last login</th><th>Status</th><th></th></tr></thead>
-        <tbody>{r.data?.map((u: any) => <tr key={u.id}><td>{u.full_name}</td><td>{u.email}</td><td>{u.role}</td><td>{u.sf_user_name || "—"}</td><td className="small">{fmt(u.last_login_at)}</td>
-          <td><Badge tone={u.is_active ? "ok" : "bad"}>{u.is_active ? "active" : "inactive"}</Badge></td>
-          <td className="row">{u.role === "ism" && <>
-            <button className="secondary" onClick={() => a.run(() => api(`/users/${u.id}`, { method: "PATCH", body: { is_active: !u.is_active } })).then(r.reload)}>{u.is_active ? "Deactivate" : "Activate"}</button>
-            <InlineAsk label="SF name" fields={[{ key: "n", label: "Salesforce owner name", value: u.sf_user_name || "" }]} onSubmit={(v) => a.run(() => api(`/users/${u.id}`, { method: "PATCH", body: { sf_user_name: v.n || null } })).then(r.reload)} />
-            <InlineAsk label="Reset password" fields={[{ key: "p", label: "New password (10+ chars)", type: "password" }]} onSubmit={(v) => v.p && a.run(() => api(`/users/${u.id}`, { method: "PATCH", body: { password: v.p } }), "Password reset")} /></>}</td></tr>)}</tbody></table></div>
-    </>
-  );
-}
+import { Badge, Card, Json, useAction, useAsync } from "../components/ui";
 
 export function Catalog() {
   const r = useAsync(() => api("/catalog"));
@@ -68,18 +43,6 @@ export function Settings() {
         <p className="small muted">External integrations are not activated without company approval. Credentials, when approved, stay server-side and encrypted.</p>
         {integ.data?.connections?.length > 0 && <Json v={integ.data.connections} />}
       </Card>
-    </>
-  );
-}
-
-export function Audit() {
-  const r = useAsync(() => api("/admin/audit?limit=300"));
-  return (
-    <>
-      <h1>Audit Log</h1>
-      <Err e={r.error} />
-      <div className="card tablewrap"><table><thead><tr><th>When</th><th>Actor</th><th>Action</th><th>Entity</th><th>Details</th><th>IP</th></tr></thead>
-        <tbody>{r.data?.map((x: any) => <tr key={x.id}><td className="small">{fmt(x.at)}</td><td>{x.actor || "—"}</td><td>{x.action}</td><td>{x.entity} {x.entity_id}</td><td className="small">{JSON.stringify(x.details).slice(0, 160)}</td><td className="small">{x.ip}</td></tr>)}</tbody></table></div>
     </>
   );
 }

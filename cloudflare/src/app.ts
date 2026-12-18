@@ -10,6 +10,10 @@ import { leadRoutes } from "./routes/leads";
 import { managementRoutes } from "./routes/management";
 import { testRoutes } from "./routes/testing";
 import { transcriptRoutes } from "./routes/transcripts";
+import { iamAuthRoutes } from "./routes/iam_auth";
+import { iamAccountRoutes } from "./routes/iam_account";
+import { iamAdminRoutes } from "./routes/iam_admin";
+import { reqMeta } from "./auth";
 
 export async function handleApi(req: Request, env: Env): Promise<Response> {
   const len = Number(req.headers.get("Content-Length") || 0);
@@ -17,7 +21,12 @@ export async function handleApi(req: Request, env: Env): Promise<Response> {
   const body = req.method === "GET" || req.method === "HEAD" ? null : await req.arrayBuffer();
   for (let attempt = 0; ; attempt++) {
     const db = new Db(env.DB);
+    db.env = env;
+    db.meta = reqMeta(req, (req as any).cf);
     const r = new Router();
+    iamAuthRoutes(r, db);
+    iamAccountRoutes(r, db);
+    iamAdminRoutes(r, db);
     coreRoutes(r, db);
     leadRoutes(r, db);
     followupRoutes(r, db);

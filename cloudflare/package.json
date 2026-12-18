@@ -6,9 +6,10 @@
     "schema": "python ../scripts/gen_d1_schema.py",
     "build:web": "cd ../frontend && npm run build && rm -rf ../cloudflare/public && cp -r dist ../cloudflare/public",
     "typecheck": "tsc --noEmit",
-    "db:local": "wrangler d1 execute leadlens-next --local --file=schema.sql",
+    "db:local": "wrangler d1 execute leadlens-next --local --file=schema.sql && wrangler d1 execute leadlens-next --local --file=migrations/0001_iam.sql",
     "dev": "wrangler pages dev --port 8788 --binding LEADLENS_TEST_MODE=1",
-    "test": "cd ../backend && LEADLENS_API_URL=http://127.0.0.1:8788 python -m pytest -q"
+    "test": "cd ../backend && LEADLENS_API_URL=http://127.0.0.1:8788 python -m pytest -q",
+    "test:iam": "LEADLENS_API_URL=http://127.0.0.1:8788 python -m pytest -q tests/test_iam.py"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^4.20251101.0",

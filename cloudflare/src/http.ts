@@ -6,7 +6,8 @@ export const bad = (msg: string, code = 422): never => { throw new HttpError(cod
 
 const SECURITY_HEADERS: Record<string, string> = {
   "X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY", "Referrer-Policy": "no-referrer",
-  "Cache-Control": "no-store",
+  "Cache-Control": "no-store", "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+  "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'", "Cross-Origin-Resource-Policy": "same-origin",
 };
 
 export function json(data: unknown, status = 200, extra: Record<string, string> = {}): Response {

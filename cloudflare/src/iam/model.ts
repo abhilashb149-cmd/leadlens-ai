@@ -1,0 +1,35 @@
+// Column kinds for the IAM tables/columns added by migrations/0001_iam.sql. Merged into the generated
+// model.json by db.ts so the unit-of-work Db can insert/update them like any other table.
+type Kind = "datetime" | "json" | "bool" | "number" | "int" | "text";
+const t = (s: string) => Object.fromEntries(s.split(/\s+/).filter(Boolean).map(p => p.split(":"))) as Record<string, Kind>;
+
+export const IAM_COLUMNS: Record<string, Record<string, Kind>> = {
+  users: t(`user_code:text first_name:text last_name:text mobile:text country:text status:text iam_role:text extra_permissions:json
+    email_verified_at:datetime pending_email:text mfa_enabled:bool failed_logins:int locked_until:datetime account_expires_at:datetime
+    last_activity_at:datetime password_changed_at:datetime deleted_at:datetime purge_after:datetime registered_ip:text registered_ua:text
+    terms_accepted_at:datetime privacy_accepted_at:datetime prefs:json has_avatar:bool`),
+  audit_logs: t("target_user_id:int status:text reason:text user_agent:text sig:text"),
+  mfa_authenticators: t("id:int user_id:int type:text label:text secret_enc:text credential_id:text public_key:text confirmed_at:datetime last_step:int created_at:datetime last_used_at:datetime"),
+  recovery_codes: t("id:int user_id:int code_hash:text used_at:datetime created_at:datetime"),
+  trusted_devices: t("id:int user_id:int token_hash:text device:text ip:text location:text created_at:datetime last_used_at:datetime expires_at:datetime revoked_at:datetime"),
+  login_history: t("id:int user_id:int identifier:text event:text severity:text ip:text user_agent:text device:text location:text new_device:bool detail:text at:datetime"),
+  auth_tokens: t("id:int user_id:int purpose:text token_hash:text new_email:text created_at:datetime expires_at:datetime used_at:datetime ip:text"),
+  status_history: t("id:int user_id:int old_status:text new_status:text reason:text actor_id:int at:datetime"),
+  admin_notes: t("id:int user_id:int author_id:int note:text at:datetime"),
+  deletion_requests: t("id:int user_id:int requested_by_id:int reason:text status:text created_at:datetime decided_by_id:int decided_at:datetime purge_after:datetime"),
+  email_outbox: t("id:int to_email:text subject:text body:text purpose:text created_at:datetime sent_at:datetime provider_status:text"),
+};
+
+export const IAM_DEFAULTS: Record<string, Record<string, unknown>> = {
+  users: { status: "active", iam_role: "standard", extra_permissions: [], mfa_enabled: false, failed_logins: 0, prefs: {}, has_avatar: false },
+  audit_logs: { status: "success" },
+  mfa_authenticators: { type: "totp", last_step: 0, created_at: "$now" },
+  recovery_codes: { created_at: "$now" },
+  trusted_devices: { created_at: "$now" },
+  login_history: { severity: "info", new_device: false, at: "$now" },
+  auth_tokens: { created_at: "$now" },
+  status_history: { at: "$now" },
+  admin_notes: { at: "$now" },
+  deletion_requests: { status: "pending", created_at: "$now" },
+  email_outbox: { created_at: "$now" },
+};

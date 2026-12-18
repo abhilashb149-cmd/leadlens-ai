@@ -1,6 +1,6 @@
 // Auth, users, notifications, admin config/audit/jobs/integrations, URL tool, health.
 // Mirror of backend/app/routers/core.py.
-import { audit, createSession, currentUser, endSession, bearer, hashPassword, requireAdmin, verifyPassword } from "../auth";
+import { audit, currentUser, hashPassword, requireAdmin } from "../auth";
 import { DEFAULTS, getConfig, setConfig } from "../config";
 import { Db, Row, iso, now } from "../db";
 import { HttpError, Router, V, intParam, readJson } from "../http";
@@ -8,52 +8,14 @@ import { SalesforceUrlError, normalise, validateHost } from "../sfurl";
 import { scanTatBreaches } from "../services/leads";
 import { refreshPromiseStatus } from "../services/followups";
 
-const MAX_FAILS = 5, WINDOW = 900;
 const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 
-export const userOut = (u: Row) => ({ id: u.id, email: u.email, full_name: u.full_name, role: u.role, is_active: !!u.is_active,
-  sf_user_name: u.sf_user_name ?? null, last_login_at: iso(u.last_login_at), must_change_password: !!u.must_change_password });
+export { userOut } from "../iam/out";
+import { userOut } from "../iam/out";
+import { newUserCode } from "./iam_auth";
 
 export function coreRoutes(r: Router, db: Db) {
   r.get("/api/health", async () => ({ status: "ok", time: now().toISOString() }));
-
-  r.post("/api/auth/login", async ({ req, env, ip }) => {
-    const { v } = new V(await readJson(req)).str("email", { req: true, max: 255 }).str("password", { req: true, max: 200 }).done();
-    const key = v.email.trim().toLowerCase();
-    const t = Date.now() / 1000;
-    await db.exec("DELETE FROM login_failures WHERE at < ?", t - WINDOW);
-    if (Number(await db.scalar("SELECT count(*) FROM login_failures WHERE email = ? AND at >= ?", key, t - WINDOW)) >= MAX_FAILS)
-      throw new HttpError(429, "Too many failed attempts; try again later");
-    const user = await db.first("users", "SELECT * FROM users WHERE email = ?", key);
-    if (!user || !user.is_active || !(await verifyPassword(v.password, user.password_hash))) {
-      await db.exec("INSERT INTO login_failures (email, at) VALUES (?, ?)", key, t);
-      await audit(db, user ? user.id : null, "login_failed", "user", key, undefined, ip);
-      await db.commit();  // keep the failure record although the request fails
-      throw new HttpError(401, "Invalid email or password");
-    }
-    await db.exec("DELETE FROM login_failures WHERE email = ?", key);
-    await db.update("users", user, { last_login_at: now() });
-    await audit(db, user.id, "login", "user", user.id, undefined, ip);
-    return { access_token: await createSession(db, env, user.id), token_type: "bearer", user: userOut(user) };
-  });
-
-  r.post("/api/auth/logout", async ({ req }) => {
-    const t = bearer(req);
-    if (t) await endSession(db, t);
-    return { ok: true };
-  });
-
-  r.get("/api/auth/me", async ({ req }) => userOut(await currentUser(db, req)));
-
-  r.post("/api/auth/change-password", async ({ req }) => {
-    const user = await currentUser(db, req);
-    const { v } = new V(await readJson(req)).str("current_password", { req: true }).str("new_password", { req: true, min: 10, max: 200 }).done();
-    if (!(await verifyPassword(v.current_password, user.password_hash))) throw new HttpError(400, "Current password is incorrect");
-    if (v.new_password === v.current_password) throw new HttpError(400, "Choose a new password that differs from the current one");
-    await db.update("users", user, { password_hash: await hashPassword(v.new_password), must_change_password: false });
-    await audit(db, user.id, "password_changed", "user", user.id);
-    return { ok: true };
-  });
 
   r.get("/api/users", async ({ req }) => {
     const user = await currentUser(db, req);
@@ -68,8 +30,10 @@ export function coreRoutes(r: Router, db: Db) {
       .str("sf_user_name", { max: 255 }).done();
     const email = v.email.trim().toLowerCase();
     if (await db.scalar("SELECT id FROM users WHERE email = ?", email)) throw new HttpError(409, "A user with this email already exists");
+    const [first, ...rest] = v.full_name.trim().split(/\s+/);
     const u = await db.insert("users", { email, full_name: v.full_name.trim(), role: "ism", password_hash: await hashPassword(v.password),
-      must_change_password: true, sf_user_name: (v.sf_user_name || "").trim() || null });
+      must_change_password: true, sf_user_name: (v.sf_user_name || "").trim() || null, user_code: newUserCode(), first_name: first,
+      last_name: rest.join(" ") || null, status: "active", iam_role: "standard", email_verified_at: now() });
     await audit(db, admin.id, "user_created", "user", u.id, { email, role: "ism" });
     return userOut(u);
   }, 201);
@@ -89,6 +53,7 @@ export function coreRoutes(r: Router, db: Db) {
       changes.password = "reset";
     }
     for (const [k, val] of Object.entries(changes)) if (k !== "password") upd[k] = val;
+    if ("is_active" in set) upd.status = set.is_active ? "active" : "deactivated";
     await db.update("users", u, upd);
     if (set.is_active === false || "password" in set) await db.exec("DELETE FROM sessions WHERE user_id = ?", u.id);
     await audit(db, admin.id, "user_updated", "user", u.id, changes);
@@ -130,7 +95,8 @@ export function coreRoutes(r: Router, db: Db) {
     const typeName = (x: unknown) => Array.isArray(x) ? "list" : x === null ? "NoneType" : typeof x === "object" ? "dict"
       : typeof x === "boolean" ? "bool" : typeof x === "number" ? (Number.isInteger(x) ? "int" : "float") : "str";
     for (let [k, val] of Object.entries(v.values as Row)) {
-      if (!(k in DEFAULTS)) throw new HttpError(422, `Unknown setting ${k}`);
+      if (!(k in DEFAULTS) || k === "iam_test_skip_mfa") throw new HttpError(422, `Unknown setting ${k}`);
+      if (k === "iam_mfa_policy" && !["admins", "all"].includes(val as string)) throw new HttpError(422, "iam_mfa_policy must be admins or all");
       const want = typeName(DEFAULTS[k]), got = typeName(val);
       if (want !== got && !(["int", "float"].includes(want) && ["int", "float"].includes(got)))
         throw new HttpError(422, `Setting ${k} must be ${want}`);
