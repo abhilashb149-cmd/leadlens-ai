@@ -5,7 +5,7 @@ from app.db import SessionLocal
 from app.models import Role, User
 from app.security import hash_password
 
-from .conftest import uid
+from .conftest import REMOTE, remote_sql, uid
 
 
 def test_login_and_me(client, admin):
@@ -21,6 +21,11 @@ def test_bad_password_and_lockout(client):
 
 
 def test_single_admin_enforced_by_database():
+    if REMOTE:
+        r = remote_sql("INSERT INTO users (email, full_name, role, password_hash, is_active, created_at) "
+                       "VALUES ('a2@ll.test', 'A2', 'admin', 'x', 1, '2026-01-01T00:00:00Z')")
+        assert r["ok"] is False and "UNIQUE" in r["error"]
+        return
     with SessionLocal() as db:
         db.add(User(email="a2@ll.test", full_name="A2", role=Role.admin.value, password_hash=hash_password("x" * 12)))
         with pytest.raises(IntegrityError):

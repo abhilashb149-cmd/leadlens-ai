@@ -1,11 +1,20 @@
 # LeadLens.AI — Project Status
 
-_Last updated: 2026-12-16 · Version 1.0.0 (first complete build)_
+_Last updated: 2026-12-17 · Version 1.1.0 (Cloudflare port + merge with the first leadlens.pages.dev build)_
 
 ## How to resume
 1. Read this file, then only the files for the task at hand (module map in `docs/ARCHITECTURE.md`).
 2. Backend: `cd backend && pytest -q` (66 tests, ~12 s). Frontend: `cd frontend && npm run build`.
 3. Browser smoke test: run API + `npm run dev`, `python -m app.cli seed-demo`, then `python e2e/smoke_test.py`.
+
+## Production stack (2026-12-17): Cloudflare Pages + D1, $0/month
+- `cloudflare/` is a TypeScript port of the FastAPI API (Pages Functions + D1). The FastAPI backend stays as the tested reference: the pytest suite runs against both (`LEADLENS_API_URL=http://127.0.0.1:8788` with `wrangler pages dev` in test mode → 56 passed, 16 in-process-only skipped).
+- Free-plan limits shape the code: 10 ms CPU and 50 D1 queries per request (unit-of-work `Db` commits all writes in one batch, reads are batched), 100k D1 row writes/day **account-wide** (indexes count; resets 05:30 IST). Never bulk-load more than ~10k rows in a day.
+- Imports: the browser parses CSV/XLSX (`cloudflare/src/ingest/table.ts`), sends rows in parts of 500, then preview/commit run in chunks (one lead's rows always in one chunk). Each chunk is atomic; a failed import can be re-run safely (idempotent).
+- Deploy: production `leadlens.pages.dev` builds from the private repo `abhilashb149-cmd/leadlens` (branch `main`; `merged-v2` = preview). D1 `leadlens-v2` holds the migrated data; the old D1 `leadlens` is kept untouched for rollback. Steps in `docs/OPERATIONS.md`.
+- Merged from the first pages.dev build: Team dashboard (date presets incl. Jan–Mar, ISM filter, ageing, lost reasons), Salesforce status + pain points, search by rc… ID and phone, temporary passwords that must be changed at first sign-in, Transcript Fetcher bookmarklet (`/tools/transcript-fetcher.html`) and its CSV format. Existing logins (PBKDF2 hashes) migrate unchanged.
+- Deliberate difference from the first build: **an ISM sees only their own leads** (spec rule); the Admin sees all.
+- Installable on phones (PWA: manifest, icons, offline app shell; API is never cached) with a fold-out menu on small screens.
 
 ## Stack decision (deviation from spec noted)
 FastAPI + PostgreSQL + Alembic as specified. Frontend is **React + TypeScript built with Vite** instead of Next.js: a static SPA needs no Node server, hosts free anywhere, and nothing here needs SSR. Redis/Celery not introduced (in-process scheduler is enough for now).
@@ -51,7 +60,7 @@ FastAPI + PostgreSQL + Alembic as specified. Frontend is **React + TypeScript bu
 | R17 Security (RBAC, PII, secrets, upload safety, injection, SSRF, audit, no third-party AI) | ✅ | see `docs/ARCHITECTURE.md#security` | RBAC/upload/URL/secret tests |
 
 ## Known limitations / pending (honest list)
-- 🟡 **Fact extraction is rule-based** (keyword/pattern with verbatim quotes, labelled "machine-extracted"). Good for English transcripts with `Agent:/Learner:` speaker labels; needs tuning on real transcripts. ISMs can resolve or reject facts.
+- 🟡 **Fact extraction is rule-based** (keyword/pattern with verbatim quotes, labelled "machine-extracted"). Speakers are read from `Agent:/Learner:` labels or, for dialer lines `[m:ss] Full Name: text`, by matching the name to the lead (other names = ISM). Checked on 170 real transcripts: exam/curriculum rules still fire on generic mentions and need tightening. ISMs can resolve or reject facts.
 - ✅ **Validated against a real Salesforce 'Leads' report shape (2026-12-16)** — file not committed; tests use a synthetic fixture (`tests/test_sf_export_shape.py`). Handled: no Lead ID column (identity by email, else phone; same phone + different email → conflict, never merged), `Primary Course Interested`, `Last Modified Date/Time` as row version, HTML in course labels, Excel day/month swaps in mixed date columns (auto-corrected and reported), experience ranges turned into dates (repaired into `learner_profile`), `0.0`/short phones, future Last Activity (flagged, ignored), Salesforce footer row, unmatched owners listed in the preview, "Last, First" names shown as "First Last". Daily-report guide: https://claude.ai/artifact/MDGfJZXBzhXciWtkHXxcNb (add Lead ID to the existing Leads report; optional Activities report columns are pre-mapped, open tasks flagged `scheduled_activity`).
 - ✅ **Combined Lead + Activity 'Formatted' report (2026-12-16)** imports: title/As-of lines skipped (As-of used as report time), repeated `Last Modified Date/Time` kept as the activity's time, Task rows without Task ID keyed on lead+subject+time, lead-level `Conversation` chat transcripts stored as chat conversations, Total row skipped, `Record URL` (lead page) checked against Lead ID.
 - ✅ **Dialer transcript files** (one spoken line per row: Lead ID, Call ID, Timestamp, Speaker, Text — e.g. a Revenue.io export) are grouped into one transcript per call. The backend never fetches Record URLs (spec rule); transcripts arrive by file upload, paste, or a future approved API.
@@ -60,12 +69,12 @@ FastAPI + PostgreSQL + Alembic as specified. Frontend is **React + TypeScript bu
 - 🟡 Email/WhatsApp engagement is analysed only when present in reports (`conversation_channel` column) or logged manually.
 - 🟡 Notifications are in-app only (email/SMS would need an external service → approval).
 - 🟡 Login lockout is per API process (fine for one instance; use DB/Redis if scaled out).
-- 🟡 Reports/Revenue at Risk compute per lead in Python — fine to ~20k active leads; then move to SQL aggregation.
+- 🟡 Reports/Revenue at Risk compute per lead — fine to ~20k active leads in Python. On Cloudflare they measure ~9–12 ms CPU locally at 392 leads (limit 10 ms, short bursts tolerated); watch Workers analytics after go-live and move to SQL aggregation if they fail.
 - ⛔ Salesforce API / dialer transcript retrieval: needs company approval, Connected App, least-privilege credentials. Credential encryption (Fernet) to be added together with the first approved adapter.
-- ⛔ Production hosting not set up: needs your choice of machine/server (self-hosted Docker = $0) — no cloud accounts were created.
 
 ## Next steps
-1. You: share an anonymised sample Salesforce export (CSV/XLSX) → tune mapping synonyms, stage map and extraction rules.
-2. You: choose hosting (company VM / office machine with Docker). Then run `docker compose up -d` and `create-admin`.
-3. Run the UAT checklist (`docs/UAT_CHECKLIST.md`) with one or two ISMs.
-4. If approved later: implement `SalesforceApiAdapter` (OAuth JWT bearer, read-only scopes) + encrypted credential storage.
+1. Go live: switch leadlens.pages.dev to the merged build (D1 `leadlens-v2`), verify, keep rollback.
+2. The 8 ISMs set their own password at first sign-in; everyone signs in again once after the switch.
+3. Tighten exam/curriculum extraction rules using real transcripts.
+4. Run the UAT checklist (`docs/UAT_CHECKLIST.md`) with one or two ISMs.
+5. If approved later: implement `SalesforceApiAdapter` (OAuth JWT bearer, read-only scopes) + encrypted credential storage.

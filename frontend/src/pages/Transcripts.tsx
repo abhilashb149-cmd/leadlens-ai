@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { api, fmt } from "../api";
+import { sendTranscriptFiles } from "../importer";
 import { Badge, Card, Err, useAction, useAsync } from "../components/ui";
 
 function Results({ rows }: { rows: any[] }) {
@@ -17,13 +18,13 @@ export default function Transcripts() {
   const [paste, setPaste] = useState("");
   const [results, setResults] = useState<any[]>([]);
   const [drag, setDrag] = useState(false);
+  const [status, setStatus] = useState("");
   const items: any[] = q.data?.items || [];
 
   const sendFiles = (list: FileList | null) => {
     if (!list?.length) return;
-    const form = new FormData();
-    Array.from(list).forEach((f) => form.append("files", f));
-    a.run(async () => { const r = await api("/transcripts/bulk", { form }); setResults(r.results); q.reload(); }, "Transcript files processed");
+    const files = Array.from(list);
+    a.run(async () => { setResults(await sendTranscriptFiles(files, setStatus).finally(() => setStatus(""))); q.reload(); }, "Transcript files processed");
   };
   const copyLinks = () => navigator.clipboard?.writeText(items.map((i) => i.dialer_url).join("\n"));
   const openNext = (n: number) => items.slice(0, n).forEach((i) => window.open(i.dialer_url, "_blank", "noopener"));
@@ -33,6 +34,10 @@ export default function Transcripts() {
       <h1>Call transcripts</h1>
       <p className="muted">LeadLens never logs in to Revenue.io or Salesforce for you. Open each call in your own browser, use <b>Actions → Download</b> or <b>Copy Transcript</b>, then drop the files or paste the text here. Each file or pasted block is matched to its call by the rc… ID.</p>
       <Err e={q.error} />{a.view}
+      {status && <div className="alert info">{status}</div>}
+      <Card title="Fetch many transcripts at once">
+        <p className="small">The <a href="/tools/transcript-fetcher.html" target="_blank" rel="noopener">Transcript Fetcher</a> is a bookmark you run in your own Chrome on Revenue.io. It reads the calls of your Salesforce report and saves <code>Transcripts_…_part</code> CSV files. Drop those files below; big files are sent in small parts automatically.</p>
+      </Card>
       <Card title="1. Drop downloaded transcript files">
         <div className={`dropzone${drag ? " active" : ""}`} onDragOver={(e) => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)}
           onDrop={(e) => { e.preventDefault(); setDrag(false); sendFiles(e.dataTransfer.files); }}

@@ -1,6 +1,10 @@
 import os
 import tempfile
 
+# LEADLENS_API_URL=http://127.0.0.1:8788 runs this same suite against the Cloudflare (Pages Functions + D1)
+# port started with `npm run dev` in cloudflare/. Unset = the in-process FastAPI app (default).
+REMOTE = os.getenv("LEADLENS_API_URL")
+
 TMP = tempfile.mkdtemp()
 os.environ.setdefault("LEADLENS_DATABASE_URL", f"sqlite:///{TMP}/test.db")
 os.environ["LEADLENS_UPLOAD_DIR"] = f"{TMP}/uploads"
@@ -19,8 +23,33 @@ from app.security import hash_password  # noqa: E402
 PW = "Password123!"
 
 
+SEED = [("admin@ll.test", "Admin", "admin", None), ("asha@ll.test", "Asha Rao", "ism", "Asha R"),
+        ("ben@ll.test", "Ben Joy", "ism", None)]
+
+
+def pytest_collection_modifyitems(config, items):
+    if REMOTE:
+        skip = pytest.mark.skip(reason="in-process only (Python internals); covered by a remote test where needed")
+        for it in items:
+            if "inprocess" in it.keywords:
+                it.add_marker(skip)
+
+
+def remote_sql(sql, *args):
+    """Run raw SQL on the Cloudflare test database (test mode only)."""
+    import httpx
+    return httpx.post(f"{REMOTE}/api/__test__/sql", json={"sql": sql, "args": list(args)}, timeout=30).json()
+
+
 @pytest.fixture(autouse=True)
 def fresh_db():
+    if REMOTE:
+        import httpx
+        r = httpx.post(f"{REMOTE}/api/__test__/reset", timeout=60, json={"users": [
+            {"email": e, "full_name": n, "role": ro, "sf_user_name": sf, "password": PW} for e, n, ro, sf in SEED]})
+        assert r.status_code == 200, r.text
+        yield
+        return
     Base.metadata.drop_all(engine)
     Base.metadata.create_all(engine)
     core._FAILS.clear()
@@ -37,7 +66,12 @@ def fresh_db():
 
 @pytest.fixture
 def client():
-    return TestClient(app)
+    if REMOTE:
+        import httpx
+        with httpx.Client(base_url=REMOTE, timeout=120) as c:
+            yield c
+        return
+    yield TestClient(app)
 
 
 def token(client, email):

@@ -1,3 +1,4 @@
+import pytest
 from datetime import datetime, timedelta, timezone
 
 from app.intelligence.providers import LocalModelProvider, validate_claims
@@ -197,6 +198,7 @@ def test_reports(client, admin, asha):
     assert r2["lead_count"] == 1 and "ism_visibility" not in r2
 
 
+@pytest.mark.inprocess
 def test_provider_rejects_fabricated_claims():
     ev = ["Learner: I want weekend batches only."]
     raw = [{"claim": "Wants weekend", "quote": "I want weekend batches only."},

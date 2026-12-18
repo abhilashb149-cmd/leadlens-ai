@@ -64,7 +64,8 @@ FIELDS: dict[str, list[str]] = {
     "call_duration": ["callduration", "duration", "durationseconds", "talktime", "calldurationinseconds"],
     "call_outcome": ["calloutcome", "outcome", "disposition", "callresult", "callstatus"],
     "transcript": ["transcript", "calltranscript", "conversationtranscript"],
-    "summary": ["summary", "callsummary", "conversationsummary", "notes", "comments", "description"],
+    "summary": ["summary", "callsummary", "conversationsummary", "notes", "description"],
+    "pain_points": ["comments", "painpoints", "objections", "painpointsobjections"],  # Revenue.io call comments
     "enrolment_status": ["enrolmentstatus", "enrollmentstatus", "enrolled", "paymentstatus"],
     # line-per-row transcript exports from the dialer (e.g. Revenue.io): grouped into one transcript per call
     "transcript_text": ["text", "linetext", "utterance", "transcripttext", "sentence"],
@@ -354,6 +355,7 @@ def normalise_row(raw: dict, mapping: dict, cfg: dict, batch_report_ts: datetime
     if st and vals["stage"] is None:
         flags.append("unknown_stage")
     vals["stage_raw"] = st or None
+    vals["sf_status"] = clean_text(st)[:60] or None  # exact Salesforce value (Duplicate, Junk Lead, ...)
     url = get("conversation_url")
     vals["conversation_url_raw"] = url[:2048] or None
     vals["sf_record"] = None
@@ -368,7 +370,8 @@ def normalise_row(raw: dict, mapping: dict, cfg: dict, batch_report_ts: datetime
     ts = get("transcript_status_raw")
     if ts and not vals["transcript"] and NO_TRANSCRIPT_RE.search(ts):
         vals["no_transcript_reason"] = ts[:120]  # e.g. "Not recorded", "No transcript" (call too short)
-    vals["summary"] = get("summary") or None
+    pain = get("pain_points")
+    vals["summary"] = "\n\n".join(x for x in (get("summary"), f"Pain points: {pain}" if pain else "") if x) or None
     subj = clean_text(get("activity_subject"))[:255]
     if subj and not (vals["conversation_name"] or vals["sf_record"]):
         # A Task row without a Task ID: key it on lead + subject + the activity's own modified time
@@ -630,7 +633,8 @@ def _process_row(db, batch, idx, raw, mapping, cfg, actor, batch_ts, seen_conv, 
         else:
             changed = lead_svc.apply_field_changes(db, lead, changes, source="import", batch_id=batch.id,
                                                    occurred_at=report_ts)
-        prof_new = {k: v[k] for k in ("years_of_experience", "utm_source", "course_category") if v.get(k)}
+        prof_new = {k: v[k] for k in ("years_of_experience", "utm_source", "course_category", "sf_status")
+                    if v.get(k)}
         if v.get("next_activity_date"):
             prof_new["next_activity_date"] = v["next_activity_date"].date().isoformat()
         prof = dict(lead.learner_profile or {})
