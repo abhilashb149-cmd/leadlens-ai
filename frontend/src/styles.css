@@ -229,3 +229,6 @@ textarea { min-height: 70px; } label { display: block; font-size: 12px; color: v
 .approval-card{background:var(--card,#fff);color:inherit;border-radius:14px;padding:20px 22px;max-width:380px;width:100%;box-shadow:0 20px 50px rgba(0,0,0,.25)}
 .approval-card h3{margin:0 0 6px}
 .approval-card table td{padding:3px 10px 3px 0}
+
+.grid3 { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); margin: 8px 0; }
+.grid3 select { width: 100%; }

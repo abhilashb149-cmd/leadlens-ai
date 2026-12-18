@@ -47,6 +47,9 @@ export const DEFAULTS: Record<string, any> = {
   iam_lockout_threshold: 10,                // failures before the account is Temporarily Locked
   iam_lockout_minutes: 30,
   iam_test_skip_mfa: false,                 // honoured ONLY by local test runs (LEADLENS_TEST_MODE); cannot be set via the API
+  // Phases 6 and 10: open-pipeline stage weights (null = built-in defaults) and the data retention policy (policy only).
+  stage_weights: null,
+  retention_policy: null,
 };
 
 const cache = new WeakMap<Db, Record<string, any>>();

@@ -25,6 +25,12 @@ export const IAM_COLUMNS: Record<string, Record<string, Kind>> = {
   lead_aliases: t("id:int sf_lead_id:text lead_id:int created_at:datetime"),
   lead_merges: t("id:int kept_lead_id:int merged_lead_id:int merged_sf_lead_id:text decision:text snapshot:json moved:json actor_id:int created_at:datetime note:text undone_at:datetime undone_by_id:int"),
   course_catalog: t("aliases:json"),
+  saved_views: t("id:int user_id:int name:text page:text filters:json shared:bool created_at:datetime archived_at:datetime"),
+  allocation_rules: t("id:int name:text method:text match_country:text match_course:text pool:json priority:int active:bool last_index:int created_by_id:int created_at:datetime updated_at:datetime"),
+  coaching_notes: t("id:int user_id:int author_id:int focus:text note:text follow_up_on:datetime created_at:datetime"),
+  call_reviews: t("id:int conversation_id:int lead_id:int ism_id:int reviewer_id:int scores:json overall:number notes:text evidence:text created_at:datetime superseded_at:datetime superseded_by_id:int"),
+  automations: t("id:int name:text rule:text action:text params:json active:bool created_by_id:int created_at:datetime updated_at:datetime last_run_at:datetime last_result:json"),
+  notifications: t("pushed_at:datetime"),
   email_outbox: t("id:int to_email:text subject:text body:text purpose:text created_at:datetime sent_at:datetime provider_status:text"),
 };
 
@@ -45,4 +51,9 @@ export const IAM_DEFAULTS: Record<string, Record<string, unknown>> = {
   payments: { currency: "INR", created_at: "$now" },
   lead_aliases: { created_at: "$now" },
   lead_merges: { created_at: "$now" },
+  saved_views: { created_at: "$now", shared: false, filters: {} },
+  allocation_rules: { created_at: "$now", active: false, last_index: -1, priority: 100, pool: [] },
+  coaching_notes: { created_at: "$now" },
+  call_reviews: { created_at: "$now", scores: {} },
+  automations: { created_at: "$now", active: false, params: {} },
 };

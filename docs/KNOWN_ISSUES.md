@@ -24,3 +24,10 @@ Ordered by impact. Evidence from the live D1 `leadlens-v2` on 2026-12-18 and the
 - Converted leads without payment records still show as converted, never as paid; Data Control counts them.
 - First-call times still depend on the Salesforce report including the call time.
 - UI screens added in Phase 1 have API tests but were not checked in a real browser.
+
+## Phases 2–11 updates (2026-12-18)
+- Issue 9 (email) and 11 (automatic backups) still open: a manual backup download is on Operations; D1 Time Travel covers 30 days.
+- Issue 10 (free-plan limits): new screens aggregate in SQL; bulk changes are capped at 10 leads a request.
+- New screens (Command Centre, Ask, Scorecards, Call Reviews, Revenue, Operations, saved views, bulk bar) have API tests but were not clicked in a real browser.
+- Phone reminders need each ISM to sign in and allow notifications on their phone.
+- Scores are a coaching aid; measures with fewer than 3 cases are left out of the score.

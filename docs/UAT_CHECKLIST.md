@@ -38,3 +38,15 @@ Use a real (or anonymised) Salesforce export. Tick each item.
 
 ## Operations
 - [ ] Backup script runs; a restore into a test database works.
+
+## Phases 2–11 (added 2026-12-18)
+- [ ] Leads: save a view, reopen it from Saved views, remove it. An admin can share a view.
+- [ ] Leads (admin): tick leads, choose Assign or Change stage, add a reason, Preview, then Apply. Lead history shows the change.
+- [ ] Operations: create an allocation rule (off), Preview assignment, turn it on, check new leads get an owner within 15 minutes.
+- [ ] Phone: an ISM with notifications on gets a reminder 20 minutes before a follow-up is due; tapping it opens the lead.
+- [ ] Scorecards: each ISM sees only their own row; the admin can add a coaching note.
+- [ ] Call Reviews: score a call, re-score it; the first review appears under earlier reviews.
+- [ ] Revenue: received matches the payments recorded; converted leads with no payment are listed under leakage.
+- [ ] Command Centre: switch Today / This week / This month; tap an attention count and land on the matching list.
+- [ ] Ask LeadLens: try "conversions this month" and "overdue follow-ups"; the answer names the period and data used.
+- [ ] Operations: download a backup and open it; it has no password or secret fields. Save a retention policy.

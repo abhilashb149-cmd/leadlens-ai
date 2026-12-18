@@ -16,6 +16,8 @@ import { iamAccountRoutes } from "./routes/iam_account";
 import { iamAdminRoutes } from "./routes/iam_admin";
 import { reqMeta } from "./auth";
 import { dataRoutes } from "./routes/datahub";
+import { opsRoutes } from "./routes/ops";
+import { analyticsRoutes } from "./routes/analytics";
 
 export async function handleApi(req: Request, env: Env): Promise<Response> {
   const len = Number(req.headers.get("Content-Length") || 0);
@@ -38,6 +40,8 @@ export async function handleApi(req: Request, env: Env): Promise<Response> {
     managementRoutes(r, db);
     insightRoutes(r, db);
     dataRoutes(r, db);
+    opsRoutes(r, db);
+    analyticsRoutes(r, db);
     if (env.LEADLENS_TEST_MODE === "1") testRoutes(r, db);  // local test runs only; never set in deployed envs
     try {
       const t0 = Date.now();

@@ -16,6 +16,8 @@ import Reports from "./pages/Reports";
 import Team from "./pages/Team";
 import DataControl from "./pages/DataControl";
 import Duplicates from "./pages/Duplicates";
+import { Ask, CallReviews, CommandCentre, Revenue, Scorecards } from "./pages/Insights2";
+import Ops from "./pages/Ops";
 import { Catalog, Settings } from "./pages/Admin";
 import CommandK from "./components/CommandK";
 import ApprovalPrompt from "./components/ApprovalPrompt";
@@ -81,15 +83,20 @@ export default function App() {
           <div className="tag">See Every Lead. Understand Every Conversation. Improve Every Conversion.</div>
           <nav>
             <NavItem bind={bind} to="/" end icon="today" label="Today" tip="Your call queue and what needs attention today." />
+            <NavItem bind={bind} to="/command" icon="insights" label="Command Centre" tip="This period against the last, and what needs attention now." />
             <NavItem bind={bind} to="/team" icon="team" label="Team pulse" tip="Team KPIs, targets and pace, leaderboard, why we lose and changes since the last upload." />
             <NavGroup bind={bind} icon="work" label="Leads & calls" tip="Leads, follow-up promises and call transcripts." {...grp("work")}>
               <NavItem bind={bind} to="/leads" icon="leads" label="Leads" tip="Search and filter every lead, open its timeline and update its stage." />
               <NavItem bind={bind} to="/followups" icon="followups" label="Follow-up Promises" tip="Callbacks and promises made to learners, with due and overdue ones." />
               <NavItem bind={bind} to="/transcripts" icon="transcripts" label="Call Transcripts" tip="Read call transcripts and add missing ones." />
+              <NavItem bind={bind} to="/call-reviews" icon="audit" label="Call Reviews" tip="Score calls on six points, with notes and history." />
             </NavGroup>
             <NavGroup bind={bind} icon="insights" label="Insights" tip="Revenue at risk and ready-made reports." {...grp("insights")}>
               <NavItem bind={bind} to="/risk" icon="risk" label="Revenue at Risk" tip="Leads and learners flagged as at risk, with the reason." />
               <NavItem bind={bind} to="/reports" icon="reports" label="Reports" tip="Ready-made reports to view and export." />
+              <NavItem bind={bind} to="/revenue" icon="reports" label="Revenue" tip="Received, committed, weighted pipeline, forecast and leakage." />
+              <NavItem bind={bind} to="/scorecards" icon="team" label="Scorecards" tip="ISM scores with the formula shown, and coaching notes." />
+              <NavItem bind={bind} to="/ask" icon="search" label="Ask LeadLens" tip="Ask a question in plain words and get an answer from LeadLens records." />
             </NavGroup>
             <NavItem bind={bind} to="/account" icon="key" label="My Account" tip="Profile, password, authenticator app, sessions and your data." />
             {(admin || iam || sec || rolesPerm) && <NavGroup bind={bind} icon="admin" label="Admin" tip="Data uploads, users and access, security, course catalog, settings and audit log." {...grp("admin")}>
@@ -99,6 +106,7 @@ export default function App() {
               {sec && <NavItem bind={bind} to="/admin/security" icon="admin" label="Security Centre" tip="Sign-in activity, alerts, locked accounts, sessions and the email outbox." />}
               {admin && <NavItem bind={bind} to="/admin/duplicates" icon="team" label="Duplicate Leads" tip="Leads that share an email or phone. Merge them or keep them apart." />}
               {admin && <NavItem bind={bind} to="/admin/catalog" icon="catalog" label="Course Catalog" tip="Courses and SKUs used to match leads." />}
+              {admin && <NavItem bind={bind} to="/admin/ops" icon="settings" label="Operations" tip="Allocation rules, automations, backup, retention and sync history." />}
               {admin && <NavItem bind={bind} to="/admin/settings" icon="settings" label="Settings & Integrations" tip="App settings, time zone and connections." />}
               {sec && <NavItem bind={bind} to="/admin/audit" icon="audit" label="Audit Log" tip="Who changed what, and when. Signed and append-only." />}
             </NavGroup>}
@@ -127,6 +135,11 @@ export default function App() {
             <Route path="/transcripts" element={<Transcripts />} />
             <Route path="/risk" element={<Risk />} />
             <Route path="/reports" element={<Reports />} />
+            <Route path="/command" element={<CommandCentre />} />
+            <Route path="/ask" element={<Ask />} />
+            <Route path="/scorecards" element={<Scorecards />} />
+            <Route path="/call-reviews" element={<CallReviews />} />
+            <Route path="/revenue" element={<Revenue />} />
             <Route path="/password" element={<ChangePassword onDone={() => {}} />} />
             <Route path="/account" element={<Account onUser={setUser} />} />
             <Route path="/approve" element={<div className="auth-page"><Approve /></div>} />
@@ -135,6 +148,7 @@ export default function App() {
               <Route path="/admin/catalog" element={<Catalog />} />
               <Route path="/admin/duplicates" element={<Duplicates />} />
               <Route path="/admin/settings" element={<Settings />} />
+              <Route path="/admin/ops" element={<Ops />} />
             </>}
             {iam && <Route path="/admin/users" element={<IamUsers />} />}
             {iam && <Route path="/admin/users/:id" element={<IamUser />} />}

@@ -23,30 +23,46 @@ Why first: every later phase (scores, AI, revenue, dashboards) reads this data, 
 
 ## Phase 2: Core CRM operations
 Configurable stages, bulk actions (permissioned, previewed, audited), automatic allocation (round-robin, country, category, workload) with history, saved views.
+- Done (2026-12-18): saved views on Leads (personal, or shared by an admin); admin bulk assign or stage change, preview first, 10 per request, reason required, audited; allocation rules (round robin or least open leads, match on country and course, ISM pool, priority, starts off) with preview and history via assignment records.
+- Not done: configurable stages (kept fixed; stage codes drive TAT, risk and reports).
 
 ## Phase 3: Follow-ups and tasks
 Reminders to the ISM's phone (re-uses the push notifications built for sign-in), overdue escalation, repeated-postponement alerts, completion evidence.
+- Done: reminders 20 minutes before a task is due, escalation to admins after 24 hours overdue, alert after 3 postponements; sent to the phone through Web Push by the scheduler every 15 minutes, and shown in-app.
 
 ## Phase 4: Team and employee intelligence
 Scorecards, documented scoring formulas, normalisation (working days, lead mix), coaching log, trends, recognition evidence.
+- Done: ISM Scorecards with the formula shown (see SCORING.md), case counts beside each measure, working days Mon–Sat; coaching notes with follow-up dates.
+- Not done: recognition evidence and long-term trends (need a few months of data).
 
 ## Phase 5: AI call intelligence
 Transcription and evaluation with evidence and timestamps, human override with audit. Needs company approval to send call audio or transcripts to an AI service; Workers AI has a free daily allowance.
+- Done: manual Call Reviews on six criteria (1–5) with notes and evidence; a new review supersedes the old one, which stays in history; queue of connected calls without a review.
+- Waiting: AI transcription and scoring need company approval to send call data to an AI service.
 
 ## Phase 6: Revenue intelligence
 Weighted pipeline, forecast vs actual, discount approvals, leakage, incentives.
+- Done: Revenue page per currency: received (net of refunds), committed, weighted pipeline, forecast; editable stage weights; leakage lists (converted with no payment, committed overdue, high-value idle, discounts waiting). Upload amounts without payment records are shown apart and never counted as received.
+- Waiting: incentives (need the company's incentive policy).
 
 ## Phase 7: Dashboards and BI
 Executive Command Centre, Lead Leakage, Sales Quality, Employee Growth; period comparison; SQL aggregation for scale.
+- Done: Command Centre with today / week / month against the previous equal period, live attention counts and data freshness; all sums run in SQL.
 
 ## Phase 8: AI management assistant
 Answers from permitted data only, shows the records and period it used.
+- Done: Ask LeadLens, rule-based (no AI service): conversions, collections, overdue follow-ups, first calls, top ISM, lead counts by stage, lead search; shows the records, period and data scope used. ISMs only see their own data.
 
 ## Phase 9: Automation
 Workflow engine (triggers, conditions, schedules, approvals, retries, history) on top of the Phase 1 scheduler.
+- Done: automations (stale stage, overdue tasks, high-value idle) that notify the ISM or admins or create a task; once per lead per day; start off; run now button; last result kept.
 
 ## Phase 10: Security, integrations, admin
 Email provider, automatic backups to R2 with a restore drill, form-based settings, retention policies, integration sync history. Telephony / WhatsApp / payment gateway only after company approval and a cost note.
+- Done: Operations page: backup download (all business tables, sign-in secrets left out, audited); retention policy (policy only, nothing deleted automatically); sync history for uploads, background checks and integration status.
+- Waiting: email provider, automatic R2 backups (may need billing), telephony / WhatsApp / payment gateway.
 
 ## Phase 11: Full QA and production readiness
 Browser end-to-end suite, load tests against free-plan limits, OWASP ASVS checklist, UAT with ISMs.
+- Done: API tests for every phase (`backend/tests/test_phases2_11.py`); SECURITY_CHECKLIST.md (OWASP ASVS L1 self-assessment); UAT checklist extended.
+- Not done: browser end-to-end and load tests (no browser in the build environment).

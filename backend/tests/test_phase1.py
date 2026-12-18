@@ -21,7 +21,7 @@ def _two_leads(client, admin, **kw):
 def test_monitor_runs_are_recorded_and_health_shows_gaps(client, admin, asha):
     assert client.post("/api/admin/jobs/run", headers=asha).status_code == 403
     r = client.post("/api/admin/jobs/run", headers=admin)
-    assert r.status_code == 200 and set(r.json()) == {"tat_breaches", "promises_marked_broken"}, r.text
+    assert r.status_code == 200 and {"tat_breaches", "promises_marked_broken"} <= set(r.json()), r.text
     _two_leads(client, admin)
     h = client.get("/api/admin/data-health", headers=admin)
     assert h.status_code == 200, h.text

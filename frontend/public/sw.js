@@ -35,13 +35,13 @@ self.addEventListener("push", (e) => {
       data: { id: d.id, t: d.t }, actions: [{ action: "approve", title: "Approve" }, { action: "deny", title: "Deny" }],
     }));
   } else {
-    e.waitUntil(self.registration.showNotification(d.title || "LeadLens", { body: d.body || "", icon: "/icons/icon-192.png", tag: "ll-info" }));
+    e.waitUntil(self.registration.showNotification(d.title || "LeadLens", { body: d.body || "", icon: "/icons/icon-192.png", tag: d.tag || "ll-info", data: { url: d.url } }));
   }
 });
 self.addEventListener("notificationclick", (e) => {
   const d = e.notification.data || {};
   e.notification.close();
-  if (!d.id || !d.t) { e.waitUntil(self.clients.openWindow("/")); return; }
+  if (!d.id || !d.t) { const u = typeof d.url === "string" && d.url.startsWith("/") && !d.url.startsWith("//") ? d.url : "/"; e.waitUntil(self.clients.openWindow(u)); return; }
   if (e.action === "approve" || e.action === "deny") {
     e.waitUntil(fetch("/api/auth/approvals/by-token", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: d.id, t: d.t, decision: e.action }) })
       .then((r) => r.json().then((j) => ({ ok: r.ok, j })))
