@@ -172,8 +172,10 @@ export async function requirePerm(db: Db, req: Request, ...perms: Perm[]): Promi
   return u;
 }
 
-/** Sensitive actions need a fresh password (+ authenticator) confirmation within the last 10 minutes. */
+/** Sensitive actions need a fresh password (+ authenticator) confirmation within the last 10 minutes.
+ *  Admins are not asked again (owner request, 2026-12-18); their actions are still written to the audit log. */
 export function requireRecentAuth(u: Row, minutes = 10) {
+  if (isAdmin(u)) return;
   const r = u.s_reauth ? new Date(u.s_reauth).getTime() : 0;
   if (Date.now() - r > minutes * 60_000) throw new HttpError(403, "Please confirm your password to continue (reauth_required)");
 }
