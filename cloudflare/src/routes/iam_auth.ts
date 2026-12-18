@@ -3,8 +3,8 @@
 import { COOKIE, audit, bearer, clearCookie, createSession, currentUser, endSession, hashPassword, isPrivileged, mfaRequired,
   randomToken, revokeAllSessions, sessionCookie, verifyPassword } from "../auth";
 import { getConfig } from "../config";
-import { Db, Row, now, sha } from "../db";
-import { HttpError, Router, V, json, readJson } from "../http";
+import { Db, Row, iso, now, sha } from "../db";
+import { HttpError, Router, V, intParam, json, readJson } from "../http";
 import { base32, decrypt, encrypt, newRecoveryCodes, normRecovery, randomBytes, verifyTotp } from "../iam/crypto";
 import { USER_ROLE_SQL, userOut } from "../iam/out";
 import { appUrl, captchaEnabled, checkCaptcha, checkPassword, fullName, hit, hits, limit, loginEvent, notify, sendEmail, setStatus } from "../iam/services";
@@ -63,6 +63,13 @@ async function finishLogin(db: Db, env: Env, u: Row, extraCookies: string[] = []
   const body: Row = { ok: true, user: userOut(u), ...extra };
   if (env.LEADLENS_TEST_MODE === "1") { body.access_token = token; body.token_type = "bearer"; }  // tests use bearer; browsers use the HttpOnly cookie
   return withCookies(body, [sessionCookie(token, env), ...extraCookies]);
+}
+
+/** Only the company's own work email domains may sign up or be invited (iam_allowed_email_domains; empty = any). */
+export function checkEmailDomain(cfg: Record<string, any>, email: string) {
+  const domains: string[] = (cfg.iam_allowed_email_domains || []).map((d: string) => String(d).toLowerCase().replace(/^@/, ""));
+  if (domains.length && !domains.includes(email.split("@")[1]))
+    throw new HttpError(422, `Use your Simplilearn work email (${domains.map(d => "@" + d).join(" or ")})`);
 }
 
 async function pendingSession(db: Db, token: unknown, kinds: string[]): Promise<Row> {
@@ -136,7 +143,13 @@ export function iamAuthRoutes(r: Router, db: Db) {
     const cfg = await getConfig(db);
     if (!cfg.iam_registration_open) throw new HttpError(403, "Sign-up is closed. Ask your administrator for an invitation");
     const body = await readJson(req);
+    if (typeof body?.name === "string" && !body.first_name) {  // one "Name" box on the form: last word is the last name
+      const parts = body.name.trim().split(/\s+/).filter(Boolean);
+      body.first_name = parts.length > 1 ? parts.slice(0, -1).join(" ") : parts[0] || "";
+      body.last_name = parts.length > 1 ? parts[parts.length - 1] : "-";
+    }
     const { v } = new V(body).str("first_name", { req: true, min: 1, max: 80, pattern: NAME_RE }).str("last_name", { req: true, min: 1, max: 80, pattern: NAME_RE })
+      .str("designation", { req: true, min: 2, max: 100, pattern: /^[\p{L}\p{N} .,&()\/'-]+$/u })
       .str("email", { req: true, max: 254, pattern: EMAIL_RE }).str("password", { req: true, max: 200 }).str("confirm_password", { req: true, max: 200 })
       .bool("accept_terms", { req: true }).bool("accept_privacy", { req: true })
       .str("mobile", { max: 20, pattern: /^\+?[0-9 ()-]{6,20}$/ }).str("country", { max: 60, pattern: NAME_RE }).done();
@@ -145,8 +158,7 @@ export function iamAuthRoutes(r: Router, db: Db) {
     await limit(db, `reg-ip:${ip}`, 5, 3600, "Too many sign-ups from this network. Try again later");
     await checkCaptcha(env, body.captcha, ip);
     const email = v.email.trim().toLowerCase();
-    const domains: string[] = cfg.iam_allowed_email_domains || [];
-    if (domains.length && !domains.includes(email.split("@")[1])) throw new HttpError(422, "Use your work email address to sign up");
+    checkEmailDomain(cfg, email);
     await checkPassword(env, cfg, v.password, [v.first_name, v.last_name, email.split("@")[0]]);
     const msg = { ok: true, message: "Check your inbox: if this email can be used, we have sent a verification link." };
     const existing = await db.first("users", "SELECT * FROM users WHERE email = ? OR pending_email = ?", email, email);
@@ -154,7 +166,7 @@ export function iamAuthRoutes(r: Router, db: Db) {
       // An ISM's leads were kept under this email; signing up claims them. Email verification still proves it is theirs.
       await db.update("users", existing, { full_name: fullName(v.first_name.trim(), v.last_name.trim()), first_name: v.first_name.trim(),
         last_name: v.last_name.trim(), mobile: v.mobile?.trim() || null, country: v.country?.trim() || null, role: "ism", iam_role: "standard",
-        password_hash: await hashPassword(v.password), status: "pending_verification", must_change_password: false, mfa_enabled: false,
+        designation: v.designation.trim(), password_hash: await hashPassword(v.password), status: "pending_verification", must_change_password: false, mfa_enabled: false,
         registered_ip: db.meta!.ip, registered_ua: db.meta!.ua, terms_accepted_at: now(), privacy_accepted_at: now(), password_changed_at: now(),
         email_verified_at: null, deleted_at: null, purge_after: null });
       await db.insert("status_history", { user_id: existing.id, old_status: "unclaimed", new_status: "pending_verification", reason: "self sign-up (claimed)", actor_id: existing.id });
@@ -172,7 +184,7 @@ export function iamAuthRoutes(r: Router, db: Db) {
     const m = db.meta!;
     const u = await db.insert("users", { email, full_name: fullName(v.first_name.trim(), v.last_name.trim()), first_name: v.first_name.trim(),
       last_name: v.last_name.trim(), mobile: v.mobile?.trim() || null, country: v.country?.trim() || null, role: "ism", iam_role: "standard",
-      password_hash: await hashPassword(v.password), is_active: false, status: "pending_verification", user_code: newUserCode(),
+      designation: v.designation.trim(), password_hash: await hashPassword(v.password), is_active: false, status: "pending_verification", user_code: newUserCode(),
       registered_ip: m.ip, registered_ua: m.ua, terms_accepted_at: now(), privacy_accepted_at: now(), password_changed_at: now() });
     await db.insert("status_history", { user_id: u.id, old_status: null, new_status: "pending_verification", reason: "self sign-up", actor_id: u.id });
     const token = await issueToken(db, u.id, "verify_email", 24 * 60);
@@ -297,10 +309,14 @@ export function iamAuthRoutes(r: Router, db: Db) {
       await db.commit();
       throw e;
     }
+    return completeSecondStep(u, body.remember_device === true);
+  });
+
+  async function completeSecondStep(u: Row, remember: boolean) {
     await db.exec("DELETE FROM sessions WHERE sid = ?", u.s_sid);
     const cookies: string[] = [];
     let trusted: number | null = null;
-    if (body.remember_device === true && !isPrivileged(u)) {
+    if (remember && !isPrivileged(u)) {
       const cfg = await getConfig(db);
       const days = Number(cfg.iam_trusted_device_days || 30);
       const tok = randomToken(32);
@@ -310,7 +326,59 @@ export function iamAuthRoutes(r: Router, db: Db) {
       cookies.push(`${TD_COOKIE}=${tok}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${days * 86400}`);
       await audit(db, u.id, "trusted_device_added", "user", u.id, { device: d.device });
     }
-    return finishLogin(db, env, u, cookies, trusted);
+    return finishLogin(db, db.env!, u, cookies, trusted);
+  }
+
+  // ------------------------------------------------ approve the sign-in from another signed-in device
+  // LeadLens cannot push into Google or Microsoft Authenticator (those apps only show codes). Instead the
+  // request pops up on any device where the person is already signed in to LeadLens; the code stays the fallback.
+  const otherSessions = (u: Row) => db.scalar("SELECT count(*) FROM sessions WHERE user_id = ? AND kind = 'full' AND expires_at > ?", u.id, now().toISOString());
+
+  r.post("/api/auth/mfa/approval/request", async ({ req }) => {
+    const body = await readJson(req);
+    const u = await pendingSession(db, body?.mfa_token, ["mfa"]);
+    if (Number(await otherSessions(u)) === 0) return { available: false };
+    if (await hits(db, `approval:${u.s_sid}`, 600) >= 5) throw new HttpError(429, "Too many approval requests. Enter the code from your authenticator app");
+    await hit(db, `approval:${u.s_sid}`);
+    await db.exec("UPDATE login_approvals SET status = 'expired' WHERE pending_sid = ? AND status = 'pending'", u.s_sid);
+    const secs = Number((await getConfig(db)).iam_login_approval_seconds || 60);
+    const a = await db.insert("login_approvals", { user_id: u.id, pending_sid: u.s_sid, device: db.meta!.device, ip: db.meta!.ip, location: db.meta!.location,
+      expires_at: new Date(Date.now() + secs * 1000) });
+    await loginEvent(db, u.id, "approval_requested", { severity: "info" });
+    return { available: true, approval_id: a.id, expires_at: iso(a.expires_at), seconds: secs };
+  });
+
+  r.post("/api/auth/mfa/approval/status", async ({ req }) => {
+    const body = await readJson(req);
+    const u = await pendingSession(db, body?.mfa_token, ["mfa"]);
+    const a = await db.first("login_approvals", "SELECT * FROM login_approvals WHERE pending_sid = ? ORDER BY id DESC LIMIT 1", u.s_sid);
+    if (!a) return { status: "none" };
+    if (a.status === "approved") {
+      await db.update("login_approvals", a, { status: "used" });
+      await audit(db, u.id, "mfa_approved_on_device", "user", u.id, { approval_id: a.id });
+      return completeSecondStep(u, body.remember_device === true);
+    }
+    if (a.status === "pending" && new Date(a.expires_at).getTime() < Date.now()) { await db.update("login_approvals", a, { status: "expired" }); return { status: "expired" }; }
+    return { status: a.status };  // pending | denied | expired
+  });
+
+  r.get("/api/auth/approvals/pending", async ({ req }) => {
+    const u = await currentUser(db, req);
+    const rows = await db.all("login_approvals", "SELECT * FROM login_approvals WHERE user_id = ? AND status = 'pending' AND expires_at > ? ORDER BY id DESC LIMIT 3",
+      u.id, now().toISOString());
+    return rows.map(a => ({ id: a.id, device: a.device, location: a.location, ip: a.ip, created_at: iso(a.created_at), expires_at: iso(a.expires_at) }));
+  });
+
+  r.post("/api/auth/approvals/{aid}", async ({ req, params, env }) => {
+    const u = await currentUser(db, req);
+    const body = await readJson(req);
+    const a = await db.first("login_approvals", "SELECT * FROM login_approvals WHERE id = ? AND user_id = ?", intParam(params.aid, "aid"), u.id);
+    if (!a || a.status !== "pending" || new Date(a.expires_at).getTime() < Date.now()) throw new HttpError(409, "This sign-in request has expired");
+    const ok = body?.approve === true;
+    await db.update("login_approvals", a, { status: ok ? "approved" : "denied", decided_at: now(), decided_sid: u.s_sid });
+    await audit(db, u.id, ok ? "login_approved" : "login_denied", "user", u.id, { approval_id: a.id, device: a.device, location: a.location });
+    if (!ok) await notify(db, env, u, "security_login_denied", `You denied a sign-in to LeadLens from ${a.device || "a new device"}. If that wasn't you, change your password.`);
+    return { ok: true, status: ok ? "approved" : "denied" };
   });
 
   r.post("/api/auth/mfa/enroll/start", async ({ req, env }) => {

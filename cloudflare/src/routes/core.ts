@@ -12,7 +12,7 @@ const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 
 export { userOut } from "../iam/out";
 import { userOut } from "../iam/out";
-import { newUserCode } from "./iam_auth";
+import { checkEmailDomain, newUserCode } from "./iam_auth";
 
 export function coreRoutes(r: Router, db: Db) {
   r.get("/api/health", async () => ({ status: "ok", time: now().toISOString() }));
@@ -29,6 +29,7 @@ export function coreRoutes(r: Router, db: Db) {
       .str("full_name", { req: true, min: 1, max: 255 }).str("password", { req: true, min: 10, max: 200 })
       .str("sf_user_name", { max: 255 }).done();
     const email = v.email.trim().toLowerCase();
+    checkEmailDomain(await getConfig(db), email);
     if (await db.scalar("SELECT id FROM users WHERE email = ?", email)) throw new HttpError(409, "A user with this email already exists");
     const [first, ...rest] = v.full_name.trim().split(/\s+/);
     const u = await db.insert("users", { email, full_name: v.full_name.trim(), role: "ism", password_hash: await hashPassword(v.password),

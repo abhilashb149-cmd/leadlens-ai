@@ -16,6 +16,7 @@ import Team from "./pages/Team";
 import DataControl from "./pages/DataControl";
 import { Catalog, Settings } from "./pages/Admin";
 import CommandK from "./components/CommandK";
+import ApprovalPrompt from "./components/ApprovalPrompt";
 import { Logo, useTheme } from "./components/ui";
 import { Footer, groupOf, Icon, NavGroup, NavItem, useTip, Watermark } from "./components/chrome";
 
@@ -66,6 +67,7 @@ export default function App() {
   return (
     <Ctx.Provider value={{ user, logout }}>
       <Watermark />
+      <ApprovalPrompt />
       <div className={`shell${mini ? " mini" : ""}`}>
         <aside className={`side${menu ? " open" : ""}`} onScroll={hideTip}>
           <div className="brandrow"><div className="brand"><Logo /><div>LeadLens<span>.AI</span></div></div>

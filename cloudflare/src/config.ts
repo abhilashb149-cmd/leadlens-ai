@@ -37,7 +37,8 @@ export const DEFAULTS: Record<string, any> = {
   iam_mfa_policy: "admins",                 // "admins" (mandatory for anyone who manages users/roles/security/settings) | "all"
   iam_registration_open: true,              // anyone may sign up (email verification is always required)
   iam_registration_requires_approval: true, // new sign-ups wait in Pending Approval until an admin activates them
-  iam_allowed_email_domains: [],            // e.g. ["simplilearn.com"]; empty = any domain
+  iam_allowed_email_domains: ["simplilearn.net", "simplilearn.com"],  // only these work emails can sign up or be invited; empty = any domain
+  iam_login_approval_seconds: 60,           // how long a sign-in approval request waits on the person's other signed-in device
   iam_idle_timeout_minutes: 120,
   iam_trusted_device_days: 30,              // "remember this device" skips the code for non-admins only
   iam_deletion_grace_days: 30,              // soft-deleted accounts can be restored until then, then anonymised

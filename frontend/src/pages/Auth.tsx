@@ -113,10 +113,34 @@ export default function Login({ onLogin }: { onLogin: (u: User) => void }) {
   const [err, setErr] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // Two-step sign-in starts with an approval request on the person's other signed-in device; the code is the fallback.
+  const [appr, setAppr] = useState<{ state: "sending" | "waiting" | "expired" | "denied" | "none" | "code"; until?: number }>({ state: "sending" });
+  const [tick, setTick] = useState(0);
   async function go(fn: () => Promise<void>) {
     setBusy(true); setErr(null);
     try { await fn(); } catch (e: any) { if (/captcha_required/.test(e.message)) setNeedCaptcha(true); setErr(e.message.replace(/\s*\(\w+\)$/, "")); } finally { setBusy(false); }
   }
+  async function askApproval(token: string) {
+    setErr(null); setAppr({ state: "sending" });
+    try {
+      const r = await api<any>("/auth/mfa/approval/request", { body: { mfa_token: token } });
+      setAppr(r.available ? { state: "waiting", until: Date.now() + r.seconds * 1000 } : { state: "none" });
+    } catch (e: any) { setErr(e.message.replace(/\s*\(\w+\)$/, "")); setAppr({ state: "code" }); }
+  }
+  useEffect(() => { if (step.kind === "mfa") askApproval(step.token); }, [step.kind === "mfa" ? step.token : ""]);  // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (step.kind !== "mfa" || appr.state !== "waiting") return;
+    const t = setInterval(async () => {
+      setTick((x) => x + 1);
+      try {
+        const r = await api<any>("/auth/mfa/approval/status", { body: { mfa_token: step.token, remember_device: remember } });
+        if (r.user) { clearInterval(t); onLogin(r.user); return; }
+        if (r.status === "denied") setAppr({ state: "denied" });
+        else if (r.status === "expired" || (appr.until && Date.now() > appr.until + 1500)) setAppr({ state: "expired" });
+      } catch (e: any) { clearInterval(t); setErr(e.message.replace(/\s*\(\w+\)$/, "")); setAppr({ state: "code" }); }
+    }, 2000);
+    return () => clearInterval(t);
+  }, [step, appr.state, appr.until, remember]);  // eslint-disable-line react-hooks/exhaustive-deps
   const submitPassword = (e: FormEvent) => { e.preventDefault(); go(async () => {
     const r = await api<any>("/auth/login", { body: { identifier, password, captcha: captcha || undefined } });
     setPassword("");
@@ -148,6 +172,27 @@ export default function Login({ onLogin }: { onLogin: (u: User) => void }) {
       <p className="small"><button className="link" onClick={() => setStep({ kind: "password" })}>Cancel</button></p>
     </AuthShell>
   );
+  if (step.kind === "mfa" && appr.state !== "code" && appr.state !== "none" && !useRecovery) {
+    const left = appr.until ? Math.max(0, Math.ceil((appr.until - Date.now()) / 1000)) : 0;
+    void tick;
+    return (
+      <AuthShell title="Approve this sign-in" sub="We sent a sign-in request to LeadLens on your other signed-in device, such as your phone or laptop.">
+        {(appr.state === "sending" || appr.state === "waiting") && <>
+          <div className="approval-wait"><span className="pulse" /> <b>Waiting for your approval</b>{appr.state === "waiting" && <span className="muted"> · {left}s</span>}</div>
+          <p className="small muted">Open LeadLens on that device and tap <b>Approve</b>.</p>
+        </>}
+        {appr.state === "expired" && <div className="alert warn">The request timed out before it was approved.</div>}
+        {appr.state === "denied" && <div className="alert bad">The sign-in was denied on your other device.</div>}
+        {step.canRemember && <label className="row small" style={{ fontWeight: 400 }}><input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} style={{ width: "auto" }} /> Remember this device for 30 days</label>}
+        {err && <div className="alert bad">{err}</div>}
+        <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+          {(appr.state === "expired" || appr.state === "denied") && <button onClick={() => askApproval(step.token)}>Resend approval request</button>}
+          <button className="secondary" onClick={() => { setAppr({ state: "code" }); setErr(null); }}>Enter authenticator code</button>
+        </div>
+        <p className="small"><button className="link" onClick={() => setStep({ kind: "password" })}>Cancel</button></p>
+      </AuthShell>
+    );
+  }
   if (step.kind === "mfa") return (
     <AuthShell title="Enter your code" sub={useRecovery ? "Type one of your saved recovery codes." : "Open your authenticator app and type the 6-digit code for LeadLens."}>
       <form onSubmit={submitCode}>
@@ -155,10 +200,12 @@ export default function Login({ onLogin }: { onLogin: (u: User) => void }) {
           ? <><label>Recovery code</label><input value={code} onChange={(e) => setCode(e.target.value)} autoComplete="off" placeholder="xxxx-xxxx-xxxx" required autoFocus /></>
           : <><label>6-digit code</label><input inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} required autoFocus /></>}
         {step.canRemember && <label className="row small" style={{ fontWeight: 400 }}><input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} style={{ width: "auto" }} /> Remember this device for 30 days</label>}
+        {appr.state === "none" && <div className="alert small">You're not signed in to LeadLens on another device, so enter the code from your authenticator app.</div>}
         {err && <div className="alert bad">{err}</div>}
         {info && <div className="alert ok">{info}</div>}
         <p><button disabled={busy}>{busy ? "Checking…" : "Verify"}</button></p>
       </form>
+      {appr.state === "code" && <p className="small"><button className="link" onClick={() => askApproval(step.token)}>Send an approval request instead</button></p>}
       <div className="small row" style={{ justifyContent: "space-between" }}>
         <button className="link" onClick={() => { setUseRecovery(!useRecovery); setCode(""); setErr(null); }}>{useRecovery ? "Use authenticator code" : "Use a recovery code"}</button>
         <button className="link" onClick={() => go(async () => { const r = await api<any>("/auth/mfa/recovery-request", { body: { mfa_token: step.token } }); setInfo(r.message); })}>Lost your phone and codes?</button>
@@ -184,7 +231,7 @@ export default function Login({ onLogin }: { onLogin: (u: User) => void }) {
 
 export function Register() {
   const cfg = useAuthCfg();
-  const [f, setF] = useState({ first_name: "", last_name: "", email: "", mobile: "", country: "" });
+  const [f, setF] = useState({ name: "", email: "", designation: "", mobile: "" });
   const [pw, setPw] = useState(""); const [pw2, setPw2] = useState("");
   const [terms, setTerms] = useState(false); const [privacy, setPrivacy] = useState(false);
   const [captcha, setCaptcha] = useState("");
@@ -196,7 +243,7 @@ export function Register() {
     if (pw !== pw2) { setErr("Passwords don't match"); return; }
     setBusy(true);
     try {
-      const r = await api<any>("/auth/register", { body: { ...f, mobile: f.mobile.trim() || null, country: f.country.trim() || null, password: pw, confirm_password: pw2,
+      const r = await api<any>("/auth/register", { body: { ...f, name: f.name.trim(), mobile: f.mobile.trim() || null, password: pw, confirm_password: pw2,
         accept_terms: terms, accept_privacy: privacy, captcha: captcha || undefined } });
       setDone(r.message);
     } catch (e: any) { setErr(e.message.replace(/\s*\(\w+\)$/, "")); } finally { setBusy(false); }
@@ -207,16 +254,14 @@ export function Register() {
   return (
     <AuthShell title="Create your account" sub={cfg?.requires_approval ? "After you verify your email, an administrator approves your account." : undefined} wide>
       <form onSubmit={submit}>
+        <label>Name</label><input value={f.name} onChange={set("name")} autoComplete="name" required maxLength={160} placeholder="First and last name" />
         <div className="form" style={{ gridTemplateColumns: "1fr 1fr" }}>
-          <div><label>First name</label><input value={f.first_name} onChange={set("first_name")} autoComplete="given-name" required maxLength={80} /></div>
-          <div><label>Last name</label><input value={f.last_name} onChange={set("last_name")} autoComplete="family-name" required maxLength={80} /></div>
+          <div><label>Phone <span className="muted small">(optional)</span></label><input type="tel" value={f.mobile} onChange={set("mobile")} autoComplete="tel" maxLength={20} /></div>
+          <div><label>Designation</label><input value={f.designation} onChange={set("designation")} autoComplete="organization-title" required maxLength={100} placeholder="e.g. Inside Sales Manager" /></div>
         </div>
-        <label>Email</label><input type="email" value={f.email} onChange={set("email")} autoComplete="email" required maxLength={254} />
+        <label>Work email</label><input type="email" value={f.email} onChange={set("email")} autoComplete="email" required maxLength={254} placeholder="name@simplilearn.net" />
+        <div className="small muted" style={{ marginTop: -6, marginBottom: 8 }}>Only @simplilearn.net and @simplilearn.com emails can sign up.</div>
         <PasswordFields pw={pw} setPw={setPw} pw2={pw2} setPw2={setPw2} />
-        <div className="form" style={{ gridTemplateColumns: "1fr 1fr" }}>
-          <div><label>Mobile <span className="muted small">(optional)</span></label><input type="tel" value={f.mobile} onChange={set("mobile")} autoComplete="tel" maxLength={20} /></div>
-          <div><label>Country <span className="muted small">(optional)</span></label><input value={f.country} onChange={set("country")} autoComplete="country-name" maxLength={60} /></div>
-        </div>
         <label className="row small" style={{ fontWeight: 400 }}><input type="checkbox" checked={terms} onChange={(e) => setTerms(e.target.checked)} style={{ width: "auto" }} required /> I accept the <a href="/terms.html" target="_blank" rel="noopener">Terms and Conditions</a></label>
         <label className="row small" style={{ fontWeight: 400 }}><input type="checkbox" checked={privacy} onChange={(e) => setPrivacy(e.target.checked)} style={{ width: "auto" }} required /> I accept the <a href="/privacy.html" target="_blank" rel="noopener">Privacy Policy</a></label>
         <Captcha siteKey={cfg?.captcha_site_key} onToken={setCaptcha} />

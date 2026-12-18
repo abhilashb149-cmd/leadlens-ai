@@ -6,7 +6,7 @@ export function userOut(u: Row) {
   const filled = [u.first_name, u.last_name, u.email, u.email_verified_at, u.mobile, u.country, u.has_avatar, u.mfa_enabled].filter(Boolean).length;
   return {
     id: u.id, user_code: u.user_code ?? null, email: u.email, full_name: u.full_name, first_name: u.first_name ?? null, last_name: u.last_name ?? null,
-    mobile: u.mobile ?? null, country: u.country ?? null, role: u.role, iam_role: u.iam_role ?? (u.role === "admin" ? "super_admin" : "standard"),
+    mobile: u.mobile ?? null, country: u.country ?? null, designation: u.designation ?? null, role: u.role, iam_role: u.iam_role ?? (u.role === "admin" ? "super_admin" : "standard"),
     permissions: [...permsOf(u)], status: u.status ?? (u.is_active ? "active" : "deactivated"), is_active: !!u.is_active,
     sf_user_name: u.sf_user_name ?? null, last_login_at: iso(u.last_login_at), last_activity_at: iso(u.last_activity_at),
     must_change_password: !!u.must_change_password, mfa_enabled: !!u.mfa_enabled, email_verified: !!u.email_verified_at,

@@ -8,7 +8,7 @@ import { HttpError, Router, V, intParam, readJson } from "../http";
 import { hmac, timingSafeEq } from "../iam/crypto";
 import { USER_ROLE_SQL, userOut } from "../iam/out";
 import { appUrl, fullName, notify, sendEmail, setStatus } from "../iam/services";
-import { EMAIL_RE, issueToken, loadUser, newUserCode } from "./iam_auth";
+import { EMAIL_RE, checkEmailDomain, issueToken, loadUser, newUserCode } from "./iam_auth";
 import { sessionOut } from "./iam_account";
 
 const NAME_RE = /^[^<>{}"`\\]{1,80}$/;
@@ -120,6 +120,7 @@ export function iamAdminRoutes(r: Router, db: Db) {
       .str("email", { req: true, max: 254, pattern: EMAIL_RE }).str("mobile", { max: 20, pattern: /^(\+?[0-9 ()-]{6,20})?$/ }).str("country", { max: 60 })
       .str("iam_role", { def: "standard" }).str("sf_user_name", { max: 255 }).done();
     const email = v.email.trim().toLowerCase();
+    checkEmailDomain(await getConfig(db), email);
     if (await db.scalar("SELECT id FROM users WHERE email = ?", email)) throw new HttpError(409, "A user with this email already exists");
     const role = await db.first("roles", "SELECT * FROM roles WHERE key = ?", v.iam_role || "standard");
     if (!role || role.key === "super_admin") throw new HttpError(422, "Unknown role");

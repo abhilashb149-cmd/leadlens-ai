@@ -7,7 +7,8 @@ export const IAM_COLUMNS: Record<string, Record<string, Kind>> = {
   users: t(`user_code:text first_name:text last_name:text mobile:text country:text status:text iam_role:text extra_permissions:json
     email_verified_at:datetime pending_email:text mfa_enabled:bool failed_logins:int locked_until:datetime account_expires_at:datetime
     last_activity_at:datetime password_changed_at:datetime deleted_at:datetime purge_after:datetime registered_ip:text registered_ua:text
-    terms_accepted_at:datetime privacy_accepted_at:datetime prefs:json has_avatar:bool`),
+    terms_accepted_at:datetime privacy_accepted_at:datetime prefs:json has_avatar:bool designation:text`),
+  login_approvals: t("id:int user_id:int pending_sid:text status:text device:text ip:text location:text created_at:datetime expires_at:datetime decided_at:datetime decided_sid:text"),
   audit_logs: t("target_user_id:int status:text reason:text user_agent:text sig:text"),
   mfa_authenticators: t("id:int user_id:int type:text label:text secret_enc:text credential_id:text public_key:text confirmed_at:datetime last_step:int created_at:datetime last_used_at:datetime"),
   recovery_codes: t("id:int user_id:int code_hash:text used_at:datetime created_at:datetime"),
@@ -32,4 +33,5 @@ export const IAM_DEFAULTS: Record<string, Record<string, unknown>> = {
   admin_notes: { at: "$now" },
   deletion_requests: { status: "pending", created_at: "$now" },
   email_outbox: { created_at: "$now" },
+  login_approvals: { status: "pending", created_at: "$now" },
 };

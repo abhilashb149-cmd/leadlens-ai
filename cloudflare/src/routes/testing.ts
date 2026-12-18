@@ -26,6 +26,7 @@ export function testRoutes(r: Router, db: Db) {
     }
     // The legacy suite signs in with a password only; IAM tests pass enforce_mfa: true.
     await setConfig(db, "iam_test_skip_mfa", body.enforce_mfa !== true, null as any);
+    await setConfig(db, "iam_allowed_email_domains", [], null as any);  // tests use @ll.test; domain tests set it back
     for (const [k, val] of Object.entries(body.config || {})) await setConfig(db, k, val, null as any);
     return { ok: true };
   });

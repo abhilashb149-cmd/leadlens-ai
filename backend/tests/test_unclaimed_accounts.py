@@ -18,7 +18,7 @@ def test_unclaimed_hidden_then_claimed_by_signup(client, admin, asha):
     assert "asha@ll.test" not in emails
     assert client.post("/api/auth/login", json={"email": "asha@ll.test", "password": PW}).status_code == 401
 
-    r = client.post("/api/auth/register", json={"first_name": "Asha", "last_name": "Rao", "email": "asha@ll.test",
+    r = client.post("/api/auth/register", json={"name": "Asha Rao", "designation": "Inside Sales Manager", "email": "asha@ll.test",
                                                 "password": "Fresh-Pass-2026!", "confirm_password": "Fresh-Pass-2026!",
                                                 "accept_terms": True, "accept_privacy": True})
     assert r.status_code == 202, r.text
