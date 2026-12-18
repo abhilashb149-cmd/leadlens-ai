@@ -22,8 +22,8 @@ def test_pain_points_sf_status_rc_search_and_team_dashboard(client, admin, asha)
     conv = client.get(f"/api/leads/{hit[0]['id']}/conversations", headers=admin).json()[0]
     assert "Pain points: Already enrolled elsewhere" in str(conv)
     d = client.get("/api/dashboard/management", headers=admin).json()
-    assert d["totals"]["leads"] == 2 and d["totals"]["lost"] == 1
-    assert d["lost"][0]["reason"] == "Already enrolled elsewhere"
+    # Duplicates and junk are kept apart from lost.
+    assert d["totals"]["leads"] == 2 and d["totals"]["lost"] == 0 and d["totals"]["junk"] == 1
     assert {f["status"] for f in d["funnel"]} == {"Duplicate", "In Conversation"}
     assert client.get("/api/dashboard/management", headers=asha).json()["totals"]["leads"] == 2  # both are Asha's
 

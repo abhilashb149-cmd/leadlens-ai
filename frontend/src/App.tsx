@@ -17,6 +17,7 @@ import DataControl from "./pages/DataControl";
 import { Catalog, Settings } from "./pages/Admin";
 import CommandK from "./components/CommandK";
 import { Logo, useTheme } from "./components/ui";
+import { Footer, Icon, NavGroup, NavItem, useTip, Watermark } from "./components/chrome";
 
 const Ctx = createContext<{ user: User | null; logout: () => void }>({ user: null, logout: () => {} });
 export const useUser = () => useContext(Ctx).user!;
@@ -35,7 +36,9 @@ export default function App() {
   useEffect(() => { if (DEMO) demo().then((m) => setSnapAt(m.SNAPSHOT_AT)); }, []);
   const [modal, setModal] = useState<{ title: string; text: string } | null>(null);
   const [menu, setMenu] = useState(false);  // phone layout: the menu folds away
-  const [cmdk, setCmdk] = useState(false);
+  const [mini, setMini] = useState(() => localStorage.getItem("ll_nav_mini") === "1");  // desktop: sidebar folded to icons
+  const toggleMini = () => setMini((m) => { localStorage.setItem("ll_nav_mini", m ? "0" : "1"); return !m; });
+  const { bind, node: tipNode, hide: hideTip } = useTip();
   const [theme, toggleTheme] = useTheme();
   const loc = useLocation();
   useEffect(() => setMenu(false), [loc.pathname]);
@@ -46,55 +49,62 @@ export default function App() {
   }, []);
   if (!ready) return <div className="center muted">Loading…</div>;
   const onLogin = (u: User) => { if (DEMO) { setUser(u); nav("/"); return; } api<User>("/account/me").then((m) => { setUser(m); nav("/"); }).catch(() => setUser(u)); };
-  if (!user) return <Routes>
+  if (!user) return <><Watermark /><Routes>
     <Route path="/register" element={<Register />} />
     <Route path="/verify-email" element={<VerifyEmail />} />
     <Route path="/forgot-password" element={<ForgotPassword />} />
     <Route path="/reset-password" element={<ResetPassword />} />
     <Route path="*" element={<Login onLogin={onLogin} />} />
-  </Routes>;
-  if (user.must_change_password && !DEMO) return <ChangePassword forced onDone={() => setUser({ ...user, must_change_password: false })} />;
-  if (!DEMO && user.mfa_required && !user.mfa_enabled) return <main className="main" style={{ maxWidth: 980, margin: "0 auto" }}><Account forceMfa onUser={setUser} /></main>;
+  </Routes><Footer /></>;
+  if (user.must_change_password && !DEMO) return <><Watermark /><ChangePassword forced onDone={() => setUser({ ...user, must_change_password: false })} /><Footer /></>;
+  if (!DEMO && user.mfa_required && !user.mfa_enabled) return <><Watermark /><main className="main" style={{ maxWidth: 980, margin: "0 auto" }}><Account forceMfa onUser={setUser} /></main><Footer /></>;
   const admin = user.role === "admin";
   const iam = can(user, "manage_users"), sec = can(user, "manage_security"), rolesPerm = can(user, "manage_roles");
   return (
     <Ctx.Provider value={{ user, logout }}>
-      <div className="shell">
-        <aside className={`side${menu ? " open" : ""}`}>
+      <Watermark />
+      <div className={`shell${mini ? " mini" : ""}`}>
+        <aside className={`side${menu ? " open" : ""}`} onScroll={hideTip}>
           <div className="brandrow"><div className="brand"><Logo /><div>LeadLens<span>.AI</span></div></div>
             <button className="menubtn" aria-expanded={menu} aria-label="Menu" onClick={() => setMenu(!menu)}>{menu ? "✕" : "☰"}</button></div>
           <div className="tag">See Every Lead. Understand Every Conversation. Improve Every Conversion.</div>
-          <div className="row hide-phone" style={{ gap: 6 }}>
-            <button className="iconbtn" onClick={() => setCmdk(true)}>Search <span className="kbd" style={{ background: "#1c2030" }}>Ctrl K</span></button>
-            <button className="iconbtn" aria-label="Toggle dark mode" onClick={toggleTheme}>{theme === "dark" ? "Light" : "Dark"}</button>
-          </div>
-          <nav>
-            <NavLink to="/" end>Today</NavLink>
-            <NavLink to="/team">Team pulse</NavLink>
-            <NavLink to="/leads">Leads</NavLink>
-            <NavLink to="/followups">Follow-up Promises</NavLink>
-            <NavLink to="/transcripts">Call Transcripts</NavLink>
-            <NavLink to="/risk">Revenue at Risk</NavLink>
-            <NavLink to="/reports">Reports</NavLink>
-            <NavLink to="/account">My Account</NavLink>
-            {(admin || iam || sec) && <div className="navhead">Admin</div>}
-            {admin && <NavLink to="/admin/data">Data Control Centre</NavLink>}
-            {iam && <NavLink to="/admin/users">Users &amp; Access</NavLink>}
-            {(iam || rolesPerm) && <NavLink to="/admin/roles">Roles &amp; Permissions</NavLink>}
-            {sec && <NavLink to="/admin/security">Security Centre</NavLink>}
-            {sec && <NavLink to="/admin/audit">Audit Log</NavLink>}
-            {admin && <NavLink to="/admin/catalog">Course Catalog</NavLink>}
-            {admin && <NavLink to="/admin/settings">Settings &amp; Integrations</NavLink>}
+          <nav key={loc.pathname.split("/")[1]}>
+            <NavItem bind={bind} to="/" end icon="today" label="Today" tip="Your call queue and what needs attention today." />
+            <NavItem bind={bind} to="/team" icon="team" label="Team pulse" tip="Team KPIs, targets and pace, leaderboard, why we lose and changes since the last upload." />
+            <NavGroup bind={bind} icon="work" label="Leads & calls" tip="Leads, follow-up promises and call transcripts." paths={["/leads", "/followups", "/transcripts"]}>
+              <NavItem bind={bind} to="/leads" icon="leads" label="Leads" tip="Search and filter every lead, open its timeline and update its stage." />
+              <NavItem bind={bind} to="/followups" icon="followups" label="Follow-up Promises" tip="Callbacks and promises made to learners, with due and overdue ones." />
+              <NavItem bind={bind} to="/transcripts" icon="transcripts" label="Call Transcripts" tip="Read call transcripts and add missing ones." />
+            </NavGroup>
+            <NavGroup bind={bind} icon="insights" label="Insights" tip="Revenue at risk and ready-made reports." paths={["/risk", "/reports"]}>
+              <NavItem bind={bind} to="/risk" icon="risk" label="Revenue at Risk" tip="Leads and learners flagged as at risk, with the reason." />
+              <NavItem bind={bind} to="/reports" icon="reports" label="Reports" tip="Ready-made reports to view and export." />
+            </NavGroup>
+            <NavItem bind={bind} to="/account" icon="key" label="My Account" tip="Profile, password, authenticator app, sessions and your data." />
+            {(admin || iam || sec || rolesPerm) && <NavGroup bind={bind} icon="admin" label="Admin" tip="Data uploads, users and access, security, course catalog, settings and audit log." paths={["/admin"]}>
+              {admin && <NavItem bind={bind} to="/admin/data" icon="data" label="Data Control Centre" tip="Upload the daily Salesforce reports and review imports." />}
+              {iam && <NavItem bind={bind} to="/admin/users" icon="users" label="Users & Access" tip="Approve sign-ups, invite people, block, reset passwords and MFA." />}
+              {(iam || rolesPerm) && <NavItem bind={bind} to="/admin/roles" icon="team" label="Roles & Permissions" tip="Built-in and custom roles and what each can do." />}
+              {sec && <NavItem bind={bind} to="/admin/security" icon="admin" label="Security Centre" tip="Sign-in activity, alerts, locked accounts, sessions and the email outbox." />}
+              {admin && <NavItem bind={bind} to="/admin/catalog" icon="catalog" label="Course Catalog" tip="Courses and SKUs used to match leads." />}
+              {admin && <NavItem bind={bind} to="/admin/settings" icon="settings" label="Settings & Integrations" tip="App settings, time zone and connections." />}
+              {sec && <NavItem bind={bind} to="/admin/audit" icon="audit" label="Audit Log" tip="Who changed what, and when. Signed and append-only." />}
+            </NavGroup>}
           </nav>
-          <div className="me">
+          <button className="collapse hide-phone" onClick={() => { hideTip(); toggleMini(); }} aria-expanded={!mini}
+            {...bind(mini ? "Expand menu" : "Collapse menu", mini ? "Show the full menu with labels." : "Fold the menu to icons to give the page more room.")}>
+            <Icon name={mini ? "expand" : "collapse"} /><span className="lbl">Collapse menu</span></button>
+          <div className="me" {...(mini ? bind(user.full_name, `${admin ? "Super Admin" : (user.iam_role || "ISM").replace(/_/g, " ")}. Expand the menu for theme, account and sign out.`) : {})}>
+            <div className="avatar">{user.full_name.split(" ").map((w) => w[0]).join("").slice(0, 2).toUpperCase()}</div><div className="meinfo">
             <div>{user.full_name}</div>
             <div className="muted">{admin ? "Super Admin" : (user.iam_role || "ism").replace(/_/g, " ")}{user.user_code ? ` · ${user.user_code}` : ""}</div>
             <div className="row" style={{ gap: 12, marginTop: 6 }}><button className="link small" onClick={toggleTheme}>{theme === "dark" ? "Light mode" : "Dark mode"}</button>
             <NavLink className="link small" to="/account">Account</NavLink>
             <button className="link small" onClick={logout}>Sign out</button></div>
-          </div>
+          </div></div>
         </aside>
         <main className="main">
+          <div className="topbar"><CommandK admin={admin} /></div>
           {DEMO && <div className="alert warn small">Demo mode: synthetic sample data from a snapshot taken {snapAt && new Date(snapAt).toLocaleString()} (times are frozen at that moment). Changes stay in this browser tab only. Uploads in the Data Control Centre are parsed and validated in your browser; nothing is sent anywhere.</div>}
           {modal && <div className="modalbg" onClick={() => setModal(null)}><div className="card modal" onClick={(e) => e.stopPropagation()}>
             <header><h3>{modal.title}</h3><div className="row"><button className="secondary" onClick={() => navigator.clipboard?.writeText(modal.text).catch(() => {})}>Copy</button><button onClick={() => setModal(null)}>Close</button></div></header>
@@ -122,14 +132,15 @@ export default function App() {
             {sec && <Route path="/admin/audit" element={<IamAudit />} />}
             <Route path="*" element={<Navigate to="/" />} />
           </Routes>
+          <Footer />
         </main>
         <nav className="tabbar" aria-label="Main">
           <NavLink to="/" end>Today</NavLink>
           <NavLink to="/leads">Leads</NavLink>
           <NavLink to="/team">Team</NavLink>
-          <a href="#search" onClick={(e) => { e.preventDefault(); setCmdk(true); }}>Search</a>
+          <a href="#search" onClick={(e) => { e.preventDefault(); window.scrollTo({ top: 0 }); document.querySelector<HTMLInputElement>(".topsearch input")?.focus(); }}>Search</a>
         </nav>
-        <CommandK open={cmdk} setOpen={setCmdk} />
+        {tipNode}
       </div>
     </Ctx.Provider>
   );

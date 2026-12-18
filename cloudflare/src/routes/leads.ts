@@ -20,6 +20,7 @@ export function leadOut(l: Row, cfg: Row, ownerName: string | null = null): Row 
     no_contact_reason: l.no_contact_reason, no_contact_until: iso(l.no_contact_until), phone_invalid: !!l.phone_invalid,
     preferred_channel: l.preferred_channel, preferred_contact_time: l.preferred_contact_time, stage_details: l.stage_details,
     learner_profile: l.learner_profile, data_as_of: iso(l.data_as_of),
+    deal_value: l.estimated_value ?? null, collected_amount: l.collected_amount ?? null, value_currency: l.value_currency ?? null,
     tat: l.stage === "NEW" ? svc.tatStatus(l, cfg) : null, days_in_stage: daysBetween(now(), l.stage_changed_at),
   };
 }

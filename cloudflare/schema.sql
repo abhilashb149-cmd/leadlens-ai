@@ -125,6 +125,7 @@ CREATE TABLE IF NOT EXISTS leads (
 	preferred_contact_time VARCHAR(64), 
 	estimated_value NUMERIC(14, 2), 
 	value_currency VARCHAR(8), 
+	collected_amount NUMERIC(14, 2), 
 	stage_details JSON NOT NULL, 
 	learner_profile JSON NOT NULL, 
 	data_as_of DATETIME, 
@@ -493,3 +494,4 @@ CREATE INDEX IF NOT EXISTS ix_sessions_user ON sessions(user_id);
 CREATE TABLE IF NOT EXISTS login_failures (email TEXT NOT NULL, at REAL NOT NULL);
 CREATE INDEX IF NOT EXISTS ix_login_failures ON login_failures(email, at);
 CREATE TABLE IF NOT EXISTS import_staged_rows (batch_id INTEGER NOT NULL REFERENCES import_batches(id), row_number INTEGER NOT NULL, raw TEXT NOT NULL, PRIMARY KEY (batch_id, row_number));
+CREATE TABLE IF NOT EXISTS ism_targets (id INTEGER NOT NULL PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), month VARCHAR(7) NOT NULL, closures INTEGER, revenue NUMERIC(14, 2), collection NUMERIC(14, 2), updated_by_id INTEGER REFERENCES users(id), created_at DATETIME NOT NULL, updated_at DATETIME NOT NULL, UNIQUE (user_id, month));

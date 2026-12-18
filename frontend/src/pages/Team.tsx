@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { api } from "../api";
 import { Avatar, Card, CountUp, Err, Loading, Ring, Spark, useAsync } from "../components/ui";
 import { useUser } from "../App";
+import { LostReasonPicker, SinceLastUpload, TargetsCard, lostLabel, money, when } from "../components/insights";
 
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const pct = (a: number, b: number) => (b ? `${Math.round((100 * (a || 0)) / b)}%` : "—");
@@ -25,7 +26,7 @@ const THEMES: [string, RegExp][] = [
   ["Chose another provider", /\b(competitor|another (institute|provider|course)|other institute|already (enrolled|joined)|coursera|upgrad|udemy)/i],
   ["Course fit", /\b(syllabus|curriculum|course (fit|content)|not relevant|level|prerequisite|placement|job guarantee)/i],
 ];
-const themeOf = (t: string | null) => (t ? THEMES.find(([, re]) => re.test(t))?.[0] || "Other reason" : "No reason captured");
+const themeOf = (t: string | null, picked?: string | null) => lostLabel(picked) || (t ? THEMES.find(([, re]) => re.test(t))?.[0] || "Other reason" : "No reason captured");
 const SC: Record<string, string> = { NEW: "#cbd5e1", ATC: "#f2b544", IC: "#3b82f6", OH: "#7c3aed", INACTIVE: "#78716c", NOT_INTERESTED: "#dc2626", CONVERTED: "#15803d", REACTIVATED: "#0ea5e9", AI_REACTIVATED: "#2dd4bf" };
 const PERIODS: [string, string][] = [["all", "All time"], ["this", "This month"], ["last", "Last month"], ["jfm", "JFM"], ["jan", "Jan"], ["feb", "Feb"], ["mar", "Mar"], ["custom", "Custom"]];
 
@@ -39,25 +40,42 @@ export default function Team() {
   const [from, to] = range(preset, cf, ct);
   const d = useAsync(() => api(`/dashboard/management?${new URLSearchParams({ from, to, age: String(age), ...(owner ? { owner_id: owner } : {}) })}`), [from, to, owner, age]);
   const today = useAsync(() => Promise.all([api("/leads/summary").catch(() => null), api("/followups/tracker").catch(() => null)]));
-  const r = d.data, t = r?.totals, total = t?.leads || 0;
-  const best = Math.max(0.0001, ...(r?.by_owner || []).map((o: any) => (o.total ? o.converted / o.total : 0)));
-  const topId = r?.by_owner?.length ? [...r.by_owner].filter((o: any) => o.total >= 5).sort((a: any, b: any) => b.converted / b.total - a.converted / a.total)[0]?.owner_id : null;
+  const r = d.data, t = r?.totals, total = t?.leads || 0, valid = total - (t?.junk || 0);
+  const rate = (o: any) => (o.total - (o.junk || 0) > 0 ? o.converted / (o.total - (o.junk || 0)) : 0);
+  const best = Math.max(0.0001, ...(r?.by_owner || []).map(rate));
+  const topId = r?.by_owner?.length ? [...r.by_owner].filter((o: any) => o.total >= 5).sort((a: any, b: any) => rate(b) - rate(a))[0]?.owner_id : null;
   const stuckBy: Record<string, number> = {};
   (r?.ageing || []).forEach((x: any) => { stuckBy[x.owner] = (stuckBy[x.owner] || 0) + 1; });
-  const lost = (r?.lost || []).map((x: any) => ({ ...x, theme: themeOf(x.reason) }));
+  const lost = (r?.lost || []).map((x: any) => ({ ...x, theme: themeOf(x.reason, x.picked) }));
+  const picked = lost.filter((x: any) => x.picked).length;
   const themes = Object.entries(lost.reduce((m: any, x: any) => ({ ...m, [x.theme]: (m[x.theme] || 0) + 1 }), {})).sort((a: any, b: any) => b[1] - a[1]) as [string, number][];
   const shown = theme ? lost.filter((x: any) => x.theme === theme) : lost;
-  const quote = shown.find((x: any) => x.reason);
+  const quote = shown.find((x: any) => x.reason || x.picked_note);
   const [sum, fu] = today.data || [];
+  const targetMonth = ["jan", "feb", "mar", "this", "last"].includes(preset) ? from.slice(0, 7) : iso(new Date()).slice(0, 7);
+  const periodName = preset === "custom" ? `${cf || "start"} to ${ct || "today"}` : PERIODS.find(([k]) => k === preset)?.[1] || "";
+  const [copied, setCopied] = useState(false);
+  const summary = () => r ? [
+    `LeadLens team report · ${periodName}${owner ? ` · ${(users.data || []).find((u: any) => String(u.id) === owner)?.full_name || ""}` : ""}`,
+    `Data as of ${when(r.data_as_of)}`,
+    `Leads created: ${total} (${t.junk} junk or duplicate left out)`,
+    `Converted from these leads: ${t.converted} (${pct(t.converted, valid)})`,
+    `Closed in the period (by close date): ${t.closed_in_period}, revenue ${money(t.revenue_in_period)}, collected ${money(t.collected_in_period)}`,
+    `Lost: ${t.lost}. Top reasons: ${themes.slice(0, 3).map(([k, n]) => `${k} ${n}`).join(", ") || "none"}`,
+    `Going cold (${age}+ days): ${r.ageing.length}`,
+    ``, `By ISM:`, ...r.by_owner.map((o: any) => `- ${o.owner}: ${o.total} leads, ${o.converted} converted (${pct(o.converted, o.total - (o.junk || 0))}), ${o.closed_in_period} closed in period, ${o.lost} lost`),
+  ].join("\n") : "";
+  const copy = () => navigator.clipboard?.writeText(summary()).then(() => { setCopied(true); setTimeout(() => setCopied(false), 2000); }).catch(() => {});
   const needs = sum && fu ? { tat: sum.tat_alerts.length, broken: fu.broken_promises.length, overdue: fu.overdue_tasks.length } : null;
   const monthly = (r?.monthly || []).map((m: any) => m.total);
   const trend = monthly.length > 1 ? monthly[monthly.length - 1] - monthly[monthly.length - 2] : null;
   return (
     <>
       <div className="pagehead">
-        <div><div className="eyebrow">{new Date().toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "short" })}{admin ? "" : " · your leads"}</div>
-          <h1>Team pulse</h1></div>
-        <div className="row" style={{ gap: 8 }}>
+        <div><div className="eyebrow">{new Date().toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "short" })}{admin ? "" : " · your leads"}{r?.data_as_of && ` · data as of ${when(r.data_as_of)}`}</div>
+          <h1>Team pulse</h1><div className="printonly small">{periodName} · printed {when(new Date().toISOString())}</div></div>
+        <div className="row noprint" style={{ gap: 8 }}>
+          {r && total > 0 && <><button className="secondary" onClick={copy}>{copied ? "Copied" : "Copy summary"}</button><button className="secondary" onClick={() => window.print()}>Print / PDF</button></>}
           <div className="pills" role="group" aria-label="Period">{PERIODS.map(([k, l]) => <button key={k} className={preset === k ? "on" : ""} aria-pressed={preset === k} onClick={() => setPreset(k)}>{l}</button>)}</div>
           {admin && <select aria-label="ISM" style={{ width: "auto", borderRadius: 999 }} value={owner} onChange={(e) => setOwner(e.target.value)}><option value="">All ISMs</option>
             {(users.data || []).filter((u: any) => u.role === "ism").map((u: any) => <option key={u.id} value={u.id}>{u.full_name}</option>)}</select>}
@@ -70,8 +88,10 @@ export default function Team() {
         <div className="kpis">
           <div className="kpi"><span className="k">Leads in period</span><span className="v num"><CountUp to={total} /></span>
             <Spark values={monthly} />{trend != null && <span className="small" style={{ color: trend >= 0 ? "var(--ok)" : "var(--bad)", fontWeight: 600 }}>{trend >= 0 ? "+" : ""}{trend} vs previous month</span>}</div>
-          <div className="kpi" style={{ flexDirection: "row", alignItems: "center", gap: 14 }}><Ring value={total ? t.converted / total : 0} label={`Conversion ${pct(t.converted, total)}`} />
-            <div><span className="k">Converted</span><div className="v num"><CountUp to={t.converted} /></div><span className="small muted">{pct(t.converted, total)} of leads · {t.lost} lost</span></div></div>
+          <div className="kpi" style={{ flexDirection: "row", alignItems: "center", gap: 14 }}><Ring value={valid ? t.converted / valid : 0} label={`Conversion ${pct(t.converted, valid)}`} />
+            <div><span className="k">Converted</span><div className="v num"><CountUp to={t.converted} /></div><span className="small muted">{pct(t.converted, valid)} of leads · {t.lost} lost{t.junk ? ` · ${t.junk} junk or duplicate left out` : ""}</span></div></div>
+          <div className="kpi"><span className="k">Closed in period (by close date)</span><span className="v num"><CountUp to={t.closed_in_period} /></span>
+            <span className="small muted">{money(t.revenue_in_period)} revenue · {money(t.collected_in_period)} collected{t.closed_without_value ? ` · ${t.closed_without_value} without a deal value` : ""}</span></div>
           <div className="kpi"><span className="k">Calls logged</span><span className="v num"><CountUp to={t.calls} /></span>
             <div className="bar"><i style={{ width: pct(t.transcribed, t.calls).replace("—", "0%"), background: "var(--amber)" }} /></div><span className="small muted">{pct(t.transcribed, t.calls)} have a transcript</span></div>
           <div className="kpi dark"><span className="k">Needs attention now</span><span className="v num">{needs ? <CountUp to={needs.tat + needs.broken + needs.overdue} /> : "—"}</span>
@@ -82,14 +102,16 @@ export default function Team() {
           <div className="legend">{r.funnel.map((f: any) => <Link key={f.stage} to={`/leads?stage=${f.stage}`} style={{ borderLeftColor: SC[f.stage] || "var(--line)" }}>
             <span className="small" style={{ color: "var(--muted)" }}>{f.label}</span><b className="num">{f.n}</b><span className="small muted">{pct(f.n, total)}</span></Link>)}</div>
         </Card>
+        <TargetsCard month={targetMonth} />
+        <SinceLastUpload />
         <div className="grid">
           <Card title="ISM leaderboard">
-            <div className="tablewrap"><table><thead><tr><th>ISM</th><th>Leads</th><th style={{ minWidth: 150 }}>Conversion</th><th>Open</th><th>Lost</th><th>Stuck</th></tr></thead>
-              <tbody>{r.by_owner.map((o: any) => { const c = o.total ? o.converted / o.total : 0; return <tr key={o.owner_id ?? "none"}>
+            <div className="tablewrap"><table><thead><tr><th>ISM</th><th>Leads</th><th style={{ minWidth: 150 }}>Conversion</th><th title="Closed in the period, by close date">Closed</th><th>Open</th><th>Lost</th><th title="Junk or duplicate">Junk</th><th>Stuck</th></tr></thead>
+              <tbody>{r.by_owner.map((o: any) => { const c = rate(o); return <tr key={o.owner_id ?? "none"}>
                 <td><div className="row" style={{ gap: 8, flexWrap: "nowrap" }}><Avatar name={o.owner || "?"} /><b style={{ whiteSpace: "nowrap" }}>{o.owner}</b>{o.owner_id === topId && c > 0 && <span className="top">★ top</span>}</div></td>
                 <td className="num">{o.total}</td>
-                <td><div className="row" style={{ gap: 6, flexWrap: "nowrap" }}><div className="bar" style={{ flex: 1 }}><i style={{ width: `${(100 * c) / best}%` }} /></div><span className="num">{pct(o.converted, o.total)}</span></div></td>
-                <td className="num">{o.open}</td><td className="num">{o.lost}</td><td className="num" style={{ color: (stuckBy[o.owner] || 0) >= 5 ? "var(--warn)" : undefined, fontWeight: (stuckBy[o.owner] || 0) >= 5 ? 700 : undefined }}>{stuckBy[o.owner] || 0}</td></tr>; })}</tbody></table></div>
+                <td><div className="row" style={{ gap: 6, flexWrap: "nowrap" }}><div className="bar" style={{ flex: 1 }}><i style={{ width: `${(100 * c) / best}%` }} /></div><span className="num">{pct(o.converted, o.total - (o.junk || 0))}</span></div></td>
+                <td className="num">{o.closed_in_period}</td><td className="num">{o.open}</td><td className="num">{o.lost}</td><td className="num muted">{o.junk || 0}</td><td className="num" style={{ color: (stuckBy[o.owner] || 0) >= 5 ? "var(--warn)" : undefined, fontWeight: (stuckBy[o.owner] || 0) >= 5 ? 700 : undefined }}>{stuckBy[o.owner] || 0}</td></tr>; })}</tbody></table></div>
           </Card>
           <Card title="Going cold" actions={<label className="small muted row" style={{ margin: 0, gap: 6 }}>Stuck after <input type="number" min={1} value={age} style={{ width: 64 }} onChange={(e) => setAge(Math.max(1, Number(e.target.value) || 7))} /> days</label>}>
             {r.ageing.length ? <div style={{ maxHeight: 420, overflow: "auto" }}>{[...r.ageing].sort((a: any, b: any) => b.days - a.days).map((x: any) => (
@@ -100,17 +122,18 @@ export default function Team() {
           </Card>
         </div>
         <Card title="Why we lose" kind="calculated" actions={<span className="small muted">{lost.length} lost leads · Lost = {r.lost_rule}</span>}>
-          <p className="small muted" style={{ margin: 0 }}>Grouped by keywords in the pain points from each lead's latest call. Click a theme to see the leads and their words.</p>
+          <p className="small muted" style={{ margin: 0 }}>A reason picked by the ISM comes first ({picked} of {lost.length} picked); otherwise keywords in the pain points from the latest call. Click a theme to see the leads and their words.</p>
           <div className="chips">{themes.map(([k, n]) => <button key={k} className={`chip${theme === k ? " on" : ""}`} aria-pressed={theme === k} onClick={() => setTheme(theme === k ? "" : k)}>{k} <span className="n num">{n}</span></button>)}</div>
-          {quote && <blockquote className="evidence">“{quote.reason.slice(0, 260)}{quote.reason.length > 260 ? "…" : ""}”<span className="small" style={{ display: "block", color: "var(--warn)", marginTop: 4 }}>{quote.theme} · <Link to={`/leads/${quote.id}`}>{quote.name}</Link> · latest call pain points</span></blockquote>}
-          {shown.length > 0 && <div className="tablewrap" style={{ maxHeight: 420, marginTop: 10 }}><table><thead><tr><th>Lead</th><th>Theme</th><th>Reason from the latest call</th></tr></thead>
+          {quote && <blockquote className="evidence">“{(quote.picked_note || quote.reason).slice(0, 260)}{(quote.picked_note || quote.reason).length > 260 ? "…" : ""}”<span className="small" style={{ display: "block", color: "var(--warn)", marginTop: 4 }}>{quote.theme} · <Link to={`/leads/${quote.id}`}>{quote.name}</Link> · latest call pain points</span></blockquote>}
+          {shown.length > 0 && <div className="tablewrap" style={{ maxHeight: 420, marginTop: 10 }}><table><thead><tr><th>Lead</th><th>Reason</th><th>Pain points from the latest call</th></tr></thead>
             <tbody>{[...shown].sort((a: any, b: any) => Number(!!b.reason) - Number(!!a.reason)).map((x: any) => <tr key={x.id}>
-              <td><Link to={`/leads/${x.id}`}>{x.name}</Link><div className="small muted">{x.owner} · {x.status}</div></td><td className="small">{x.theme}</td>
+              <td><Link to={`/leads/${x.id}`}>{x.name}</Link><div className="small muted">{x.owner} · {x.status}</div></td><td className="small">{x.picked ? <b>{x.theme}</b> : <span className="muted">{x.theme}</span>}<div style={{ marginTop: 4 }}><LostReasonPicker compact leadId={x.id} value={x.picked} onSaved={d.reload} /></div>{x.picked_note && <div className="small">“{x.picked_note}”</div>}</td>
               <td className="small" style={{ whiteSpace: "pre-wrap" }}>{x.reason ? x.reason.slice(0, 420) + (x.reason.length > 420 ? "…" : "") : <span className="muted">No pain points recorded</span>}</td></tr>)}</tbody></table></div>}
         </Card>
-        <Card title="By month created">
-          <table><thead><tr><th>Month</th><th>Leads</th><th>Converted</th><th>Conversion rate</th></tr></thead>
-            <tbody>{r.monthly.map((m: any) => { const [yy, mo] = m.month.split("-"); return <tr key={m.month}><td>{MON[+mo - 1]} {yy}</td><td className="num">{m.total}</td><td className="num">{m.converted}</td><td className="num">{pct(m.converted, m.total)}</td></tr>; })}</tbody></table>
+        <Card title="By month">
+          <p className="small muted" style={{ marginTop: 0 }}>Leads and conversion by the month the lead was created; Closed by the month it was marked Converted.</p>
+          <table><thead><tr><th>Month</th><th>Leads created</th><th>Converted</th><th>Conversion rate</th><th>Closed that month</th></tr></thead>
+            <tbody>{r.monthly.map((m: any) => { const [yy, mo] = m.month.split("-"); return <tr key={m.month}><td>{MON[+mo - 1]} {yy}</td><td className="num">{m.total}</td><td className="num">{m.converted}</td><td className="num">{pct(m.converted, m.total - (m.junk || 0))}</td><td className="num">{m.closed}</td></tr>; })}</tbody></table>
         </Card>
       </>}
     </>
