@@ -17,3 +17,10 @@ Ordered by impact. Evidence from the live D1 `leadlens-v2` on 2026-12-18 and the
 | 11 | Backups are manual | `wrangler d1 export` by hand; D1 Time Travel is the only automatic safety net | Recovery depends on someone remembering | Scheduled export to R2 + restore drill (P10) |
 | 12 | Settings edited as raw JSON | Admin.tsx | Easy to break rules | Form-based settings (P10) |
 | 13 | Phone approvals and PWA not tried on a real device | No browser/device in the build environment | Could fail on a specific phone | One manual check on Android and iPhone |
+
+## Phase 1 updates (2026-12-18)
+- Scheduled checks now run every 15 minutes through the free `leadlens-scheduler` Worker; history is on Data Control.
+- Duplicates: review and merge on the Duplicate Leads screen; merges can be undone. Rows for a merged Salesforce ID update the kept lead.
+- Converted leads without payment records still show as converted, never as paid; Data Control counts them.
+- First-call times still depend on the Salesforce report including the call time.
+- UI screens added in Phase 1 have API tests but were not checked in a real browser.
