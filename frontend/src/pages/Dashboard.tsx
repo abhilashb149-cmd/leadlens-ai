@@ -15,7 +15,7 @@ export default function Dashboard() {
   const queue: { key: string; id: number; name: string; tag: string; tone: string; why: string }[] = [
     ...(s.data?.tat_alerts || []).map((x: any) => ({ key: `t${x.lead_id}`, id: x.lead_id, name: x.name, tone: x.state === "breached" ? "hot" : "warm",
       tag: x.state === "breached" ? "TAT breached" : `TAT ${Math.round(x.minutes_remaining)} min`, why: "New lead with no first call attempt yet." })),
-    ...(fu.data?.broken_promises || []).map((x: any) => ({ key: `p${x.id}`, id: x.lead_id, name: `Lead #${x.lead_id}`, tone: "hot", tag: "Promise broken",
+    ...(fu.data?.broken_promises || []).map((x: any) => ({ key: `p${x.id}`, id: x.lead_id, name: x.lead_name || `Lead #${x.lead_id}`, tone: "hot", tag: "Promise broken",
       why: `Promised: ${x.text}${x.promised_for ? ` (for ${fmt(x.promised_for)})` : ""}` })),
     ...(risk.data?.items || []).filter((x: any) => x.urgency === "high").map((x: any, i: number) => ({ key: `r${i}`, id: x.lead_id, name: x.lead_name, tone: "warm", tag: "At risk", why: x.reason })),
   ].filter((q, i, all) => all.findIndex((o) => o.id === q.id) === i);

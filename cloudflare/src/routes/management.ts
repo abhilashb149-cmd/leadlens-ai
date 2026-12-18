@@ -31,15 +31,19 @@ export function managementRoutes(r: Router, db: Db) {
     const created = localDay("l.enquiry_date", off), closedDay = localDay("l.stage_changed_at", off);
     const [w, a] = leadScope(user);
     const S = `${w} AND (? IS NULL OR l.owner_id = ?)`, sArgs = [...a, owner, owner];       // scope only
-    const W = `${S} AND ${created} BETWEEN ? AND ?`, args = [...sArgs, from, to];          // created in period
+    // No period = all time: every lead counts, including ones without an enquiry date, so the totals match Today and Leads.
+    const allTime = !p.get("from") && !p.get("to");
+    const W = allTime ? S : `${S} AND ${created} BETWEEN ? AND ?`, args = allTime ? sArgs : [...sArgs, from, to];  // created in period
     const C = `${S} AND ${CLOSED} AND ${closedDay} BETWEEN ? AND ?`, cArgs = [...sArgs, from, to];  // closed in period
     // Going cold: days since the lead last moved stage or was last worked, whichever is later.
     const touched = "max(l.stage_changed_at, COALESCE(l.last_activity_at, l.stage_changed_at))";
     const [funnel, byOwner, monthly, ageing, lost, totals, closedBy, closedMonthly, closedTot, fresh] = await db.many([
       [null, `SELECT COALESCE(${SF}, l.stage) AS status, l.stage, count(*) AS n FROM leads l WHERE ${W} GROUP BY 1, 2 ORDER BY n DESC`, ...args],
       [null, `SELECT l.owner_id, COALESCE(u.full_name, '(none)') AS owner, count(*) AS total, sum(${CLOSED}) AS converted, sum(${LOST}) AS lost,
-              sum(${JUNK}) AS junk, sum(NOT ${CLOSED} AND NOT ${LOST} AND NOT ${JUNK}) AS open FROM leads l LEFT JOIN users u ON u.id = l.owner_id
-              WHERE ${W} GROUP BY l.owner_id ORDER BY converted DESC, total DESC`, ...args],
+              sum(${JUNK}) AS junk, sum(NOT ${CLOSED} AND NOT ${LOST} AND NOT ${JUNK}) AS open,
+              sum(NOT ${CLOSED} AND NOT ${LOST} AND NOT ${JUNK} AND julianday('now') - julianday(${touched}) >= ?) AS stuck
+              FROM leads l LEFT JOIN users u ON u.id = l.owner_id
+              WHERE ${W} GROUP BY l.owner_id ORDER BY converted DESC, total DESC`, age, ...args],
       [null, `SELECT substr(${created}, 1, 7) AS month, count(*) AS total, sum(${CLOSED}) AS converted, sum(${JUNK}) AS junk FROM leads l
               WHERE ${W} AND l.enquiry_date IS NOT NULL GROUP BY month ORDER BY month`, ...args],
       [null, `SELECT l.id, l.name, l.stage, COALESCE(${SF}, l.stage) AS status, u.full_name AS owner,
@@ -72,7 +76,7 @@ export function managementRoutes(r: Router, db: Db) {
     // ISMs who closed leads in the period but have no leads created in it still belong on the leaderboard.
     const owners = [...byOwner];
     for (const x of closedBy) if (!owners.some(o => o.owner_id === x.owner_id))
-      owners.push({ owner_id: x.owner_id, owner: x.owner, total: 0, converted: 0, lost: 0, junk: 0, open: 0 });
+      owners.push({ owner_id: x.owner_id, owner: x.owner, total: 0, converted: 0, lost: 0, junk: 0, open: 0, stuck: 0 });
     return {
       totals: { ...Object.fromEntries(Object.entries(totals[0] as Row).map(([k, v]) => [k, Number(v || 0)])),
         closed_in_period: Number(ct.closed || 0), revenue_in_period: Number(ct.revenue || 0), collected_in_period: Number(ct.collected || 0),
@@ -82,7 +86,7 @@ export function managementRoutes(r: Router, db: Db) {
       by_owner: owners.map(o => ({ ...o, closed_in_period: Number(cb.get(o.owner_id)?.closed || 0),
         revenue_in_period: Number(cb.get(o.owner_id)?.revenue || 0), collected_in_period: Number(cb.get(o.owner_id)?.collected || 0) })),
       monthly: [...months.values()].sort((x, y) => String(x.month).localeCompare(String(y.month))),
-      ageing, lost: lost.map(x => ({ ...x, reason: reason(x.reason) })),
+      ageing, ageing_total: owners.reduce((n, o) => n + Number(o.stuck || 0), 0), lost: lost.map(x => ({ ...x, reason: reason(x.reason) })),
       lost_rule: "Not Interested. Junk and duplicate leads are counted apart and left out of conversion rates.",
       data_as_of: fresh[0]?.data_as_of ?? null, last_upload: fresh[0]?.last_upload ?? null,
     };

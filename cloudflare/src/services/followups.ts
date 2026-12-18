@@ -101,8 +101,12 @@ export async function tracker(db: Db, leadIds: number[] | null, at?: Date): Prom
     : leadIds.length ? db.all(table, `SELECT * FROM ${table} WHERE lead_id IN (SELECT value FROM json_each(?)) ORDER BY id`, JSON.stringify(leadIds)) : [];
   const promises = await scoped("follow_up_promises"), tasks = await scoped("follow_up_tasks"), actions = await scoped("follow_up_actions");
   const acted = new Set(actions.filter(a => a.task_id && a.learner_contacted).map(a => a.task_id));
-  const row = (p: Row) => ({ id: p.id, lead_id: p.lead_id, text: p.promise_text, promised_for: iso(p.promised_for), status: p.status });
-  const trow = (x: Row) => ({ id: x.id, lead_id: x.lead_id, title: x.title, due_at: iso(x.due_at), original_due_at: iso(x.original_due_at),
+  // Lead names, so every row can show who it is about (one query for all leads referenced).
+  const ids = [...new Set([...promises, ...tasks].map(x => x.lead_id))];
+  const names = new Map((ids.length ? await db.all("leads", "SELECT id, name FROM leads WHERE id IN (SELECT value FROM json_each(?))", JSON.stringify(ids)) : [])
+    .map(l => [l.id, l.name]));
+  const row = (p: Row) => ({ id: p.id, lead_id: p.lead_id, lead_name: names.get(p.lead_id) ?? null, text: p.promise_text, promised_for: iso(p.promised_for), status: p.status });
+  const trow = (x: Row) => ({ id: x.id, lead_id: x.lead_id, lead_name: names.get(x.lead_id) ?? null, title: x.title, due_at: iso(x.due_at), original_due_at: iso(x.original_due_at),
     postpone_count: x.postpone_count, status: x.status });
   const totalP = promises.filter(p => p.status !== "cancelled" && (p.status !== "open" || p.promised_for < t)).length;
   const kept = promises.filter(p => ["kept", "kept_late"].includes(p.status)).length;

@@ -7,6 +7,9 @@ import { HttpError, Router, V, intParam, readJson } from "../http";
 import { SalesforceUrlError, normalise } from "../sfurl";
 import * as svc from "../services/leads";
 import { addSummary, addTranscript, markRetrieval, storeFacts, TRANSCRIPT_STATUSES } from "../services/conversations";
+import { localDay } from "./management";
+import { localParts } from "../services/callingHours";
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
 const daysBetween = (a: Date, b: Date) => Math.round(((a.getTime() - b.getTime()) / 86400_000) * 10) / 10;
 
@@ -93,6 +96,13 @@ export function leadRoutes(r: Router, db: Db) {
     if (p.get("owner_id") && isAdmin(user)) { where.push("l.owner_id = ?"); args.push(intParam(p.get("owner_id"), "owner_id")); }
     if (p.get("country")) { where.push("l.country = ?"); args.push(p.get("country")); }
     if (p.get("cluster")) { where.push("l.cluster = ?"); args.push(p.get("cluster")); }
+    // Created-in-period filter (local report days), the same rule Team pulse uses, so its counts open as the same list.
+    if (p.get("from") || p.get("to")) {
+      const from = p.get("from") || "0000-01-01", to = p.get("to") || "9999-12-31";
+      if (!DAY.test(from) || !DAY.test(to)) throw new HttpError(422, "from/to must be YYYY-MM-DD");
+      const off = localParts(new Date(), (await getConfig(db)).report_timezone || "Asia/Kolkata").offsetMin;
+      where.push(`${localDay("l.enquiry_date", off)} BETWEEN ? AND ?`); args.push(from, to);
+    }
     if (q) {
       // name, email, phone (any formatting), Lead ID, or a call's rc… ID
       const like = `%${q.trim()}%`;

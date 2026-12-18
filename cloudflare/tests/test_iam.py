@@ -194,11 +194,10 @@ def test_admin_user_management_flow():
     assert call("POST", f"/api/iam/users/{asha}/status", tok, json={"action": "reinstate", "reason": "cleared"}).ok
     # Super Admin protected, cannot act on self
     assert call("POST", f"/api/iam/users/{admin_id}/status", tok, json={"action": "deactivate", "reason": "test"}).status_code == 400
-    # role change needs a fresh confirmation (a sign-in counts for 10 minutes)
+    # Admins are not asked to re-confirm their password (decision 2026-12-18); the change is still audited.
     sql("UPDATE sessions SET reauth_at = '2000-01-01T00:00:00Z'")
-    assert call("POST", f"/api/iam/users/{asha}/role", tok, json={"iam_role": "readonly", "reason": "rotation"}).status_code == 403
-    reauth(tok, secret, 1)
     assert call("POST", f"/api/iam/users/{asha}/role", tok, json={"iam_role": "readonly", "reason": "rotation"}).ok
+    assert sql("SELECT count(*) AS n FROM audit_logs WHERE action LIKE '%role%'")[0]["n"] >= 1
     assert call("POST", f"/api/iam/users/{asha}/role", tok, json={"iam_role": "super_admin", "reason": "x" * 5}).status_code == 422
     # read-only user cannot change business data but can manage own account
     rtok = call("POST", "/api/auth/login", json={"identifier": "asha@ll.test", "password": PW}).json()["access_token"]
