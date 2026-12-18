@@ -3,6 +3,7 @@ import { useParams } from "react-router-dom";
 import { api, fmt, fmtDate, STAGES, stageLabel } from "../api";
 import { Badge, Card, Err, InlineAsk, Json, KV, List, Loading, Status, useAction, useAsync } from "../components/ui";
 import { useUser } from "../App";
+import { DealCard, LostReasonPicker, lostLabel } from "../components/insights";
 
 const TABS = ["Overview", "Intelligence", "Call Prep", "Timeline", "Conversations", "Follow-ups", "Commercials", "Evidence"];
 
@@ -65,6 +66,10 @@ function Overview({ l, reload }: { l: any; reload: () => void }) {
         {admin && <AssignCard l={l} reload={reload} />}
         <NoContactCard l={l} reload={reload} admin={admin} />
         {l.stage === "CONVERTED" && <ConvertedCard l={l} reload={reload} />}
+        {l.stage === "CONVERTED" && <DealCard l={l} reload={reload} />}
+        {l.stage === "NOT_INTERESTED" && <Card title="Why lost">
+          {l.stage_details?.NOT_INTERESTED?.reason && <p>Current reason: <b>{lostLabel(l.stage_details.NOT_INTERESTED.reason)}</b>{l.stage_details.NOT_INTERESTED.note && <> · “{l.stage_details.NOT_INTERESTED.note}”</>}</p>}
+          <LostReasonPicker leadId={l.id} value={l.stage_details?.NOT_INTERESTED?.reason} onSaved={reload} /></Card>}
       </div>
       <div className="grid">
         <Card title="Stage history" kind="imported">

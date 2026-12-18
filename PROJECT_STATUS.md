@@ -59,6 +59,15 @@ FastAPI + PostgreSQL + Alembic as specified. Frontend is **React + TypeScript bu
 | R16 Migrations, constraints, indexes, audit, structured errors, backups, rollback, tests | ✅ | `migrations/`, `scripts/`, `docs/OPERATIONS.md`, CI | CI workflow |
 | R17 Security (RBAC, PII, secrets, upload safety, injection, SSRF, audit, no third-party AI) | ✅ | see `docs/ARCHITECTURE.md#security` | RBAC/upload/URL/secret tests |
 
+## 2026-12-18: six management improvements (Cloudflare app only)
+- Stage age starts at the lead's last Salesforce activity (or created date), not the report's Last Modified time. One-off repair for existing leads in `cloudflare/migrations/2026-12-18-insights.sql`.
+- Closures, revenue and collection count by close date (Converted `stage_changed_at`), so a December lead closed in January counts in January.
+- Duplicate and Junk Lead are counted as junk, apart from lost; conversion rate uses valid leads (total minus junk).
+- Lost-reason picker on Not Interested leads (`PATCH /api/leads/{id}/lost-reason`), shown in Why we lose.
+- Deal value and collected amount on Converted leads (`PATCH /api/leads/{id}/deal`); monthly ISM targets for closures, revenue and collection with pace (`GET/PUT /api/targets`, table `ism_targets`).
+- Since the last upload changes list (`GET /api/changes`), Copy summary and Print / PDF on Team.
+- Tests: `backend/tests/test_insights.py` (remote only). The FastAPI reference has NOT been updated for these yet.
+
 ## Known limitations / pending (honest list)
 - 🟡 **Fact extraction is rule-based** (keyword/pattern with verbatim quotes, labelled "machine-extracted"). Speakers are read from `Agent:/Learner:` labels or, for dialer lines `[m:ss] Full Name: text`, by matching the name to the lead (other names = ISM). Checked on 170 real transcripts: exam/curriculum rules still fire on generic mentions and need tightening. ISMs can resolve or reject facts.
 - ✅ **Validated against a real Salesforce 'Leads' report shape (2026-12-16)** — file not committed; tests use a synthetic fixture (`tests/test_sf_export_shape.py`). Handled: no Lead ID column (identity by email, else phone; same phone + different email → conflict, never merged), `Primary Course Interested`, `Last Modified Date/Time` as row version, HTML in course labels, Excel day/month swaps in mixed date columns (auto-corrected and reported), experience ranges turned into dates (repaired into `learner_profile`), `0.0`/short phones, future Last Activity (flagged, ignored), Salesforce footer row, unmatched owners listed in the preview, "Last, First" names shown as "First Last". Daily-report guide: https://claude.ai/artifact/MDGfJZXBzhXciWtkHXxcNb (add Lead ID to the existing Leads report; optional Activities report columns are pre-mapped, open tasks flagged `scheduled_activity`).

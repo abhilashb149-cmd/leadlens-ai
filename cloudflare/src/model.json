@@ -277,7 +277,8 @@
    "stage_details": "json",
    "tat_breached": "bool",
    "updated_at": "datetime",
-   "value_currency": "text"
+   "value_currency": "text",
+   "collected_amount": "number"
   },
   "notifications": {
    "created_at": "datetime",
@@ -354,6 +355,17 @@
    "password_hash": "text",
    "role": "text",
    "sf_user_name": "text"
+  },
+  "ism_targets": {
+   "id": "int",
+   "user_id": "int",
+   "month": "text",
+   "closures": "int",
+   "revenue": "number",
+   "collection": "number",
+   "updated_by_id": "int",
+   "updated_at": "datetime",
+   "created_at": "datetime"
   }
  },
  "defaults": {
@@ -490,6 +502,10 @@
    "created_at": "$now",
    "is_active": true,
    "must_change_password": false
+  },
+  "ism_targets": {
+   "created_at": "$now",
+   "updated_at": "$now"
   }
  },
  "onupdate": {

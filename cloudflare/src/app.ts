@@ -5,6 +5,7 @@ import { HttpError, Router, errorResponse, json } from "./http";
 import { coreRoutes } from "./routes/core";
 import { followupRoutes } from "./routes/followups";
 import { importRoutes } from "./routes/imports";
+import { insightRoutes } from "./routes/insights";
 import { intelRoutes } from "./routes/intel";
 import { leadRoutes } from "./routes/leads";
 import { managementRoutes } from "./routes/management";
@@ -25,6 +26,7 @@ export async function handleApi(req: Request, env: Env): Promise<Response> {
     importRoutes(r, db);
     transcriptRoutes(r, db);
     managementRoutes(r, db);
+    insightRoutes(r, db);
     if (env.LEADLENS_TEST_MODE === "1") testRoutes(r, db);  // local test runs only; never set in deployed envs
     try {
       const t0 = Date.now();

@@ -254,8 +254,12 @@ async function processRow(c: Ctx, idx: number, raw: Raw, n: { values: Row; error
         msgs.push("New lead requires learner name");
         return { ...out, outcome: "invalid" };
       }
+      // The report has no "status changed" date, and Last Modified moves with every call or edit. So a lead seen for
+      // the first time starts its stage at its last activity (else its created date), never later than the report.
+      const act = v.last_activity_at && v.last_activity_at < reportTs ? v.last_activity_at : null;
+      const stageStart: Date = act || (v.enquiry_date && v.enquiry_date < reportTs ? v.enquiry_date : reportTs);
       lead = await db.insert("leads", { sf_lead_id: lid, name: v.learner_name, stage: v.stage || "NEW", stage_details: {},
-        learner_profile: {}, stage_changed_at: reportTs });
+        learner_profile: {}, stage_changed_at: stageStart });
       created = true;
       c.leads.push(lead);
       if (lid) c.bySf.set(lid, lead);
@@ -263,7 +267,7 @@ async function processRow(c: Ctx, idx: number, raw: Raw, n: { values: Row; error
       await leadSvc.addEvent(db, lead, "lead_created", `Lead created from Salesforce report ${batch.filename}`, {
         actorLabel: "Salesforce import", source: "import", occurredAt: v.enquiry_date || reportTs, data: { batch: batch.batch_code } });
       await db.insert("lead_stage_history", { lead_id: lead.id, from_stage: null, to_stage: lead.stage, source: "import",
-        batch_id: batch.id, changed_at: reportTs, reason: "Initial import" });
+        batch_id: batch.id, changed_at: stageStart, reason: "Initial import" });
     }
   }
   out.lead_id = lead.id;
