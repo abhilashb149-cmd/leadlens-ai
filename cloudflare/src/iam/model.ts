@@ -29,6 +29,7 @@ export const IAM_COLUMNS: Record<string, Record<string, Kind>> = {
   allocation_rules: t("id:int name:text method:text match_country:text match_course:text pool:json priority:int active:bool last_index:int created_by_id:int created_at:datetime updated_at:datetime"),
   coaching_notes: t("id:int user_id:int author_id:int focus:text note:text follow_up_on:datetime created_at:datetime"),
   call_reviews: t("id:int conversation_id:int lead_id:int ism_id:int reviewer_id:int scores:json overall:number notes:text evidence:text created_at:datetime superseded_at:datetime superseded_by_id:int"),
+  recycle_bin: t("id:int table_name:text row_id:int label:text data:json reason:text deleted_by_id:int deleted_at:datetime restored_at:datetime restored_by_id:int"),
   automations: t("id:int name:text rule:text action:text params:json active:bool created_by_id:int created_at:datetime updated_at:datetime last_run_at:datetime last_result:json"),
   notifications: t("pushed_at:datetime"),
   email_outbox: t("id:int to_email:text subject:text body:text purpose:text created_at:datetime sent_at:datetime provider_status:text"),
@@ -55,5 +56,6 @@ export const IAM_DEFAULTS: Record<string, Record<string, unknown>> = {
   allocation_rules: { created_at: "$now", active: false, last_index: -1, priority: 100, pool: [] },
   coaching_notes: { created_at: "$now" },
   call_reviews: { created_at: "$now", scores: {} },
+  recycle_bin: { deleted_at: "$now" },
   automations: { created_at: "$now", active: false, params: {} },
 };

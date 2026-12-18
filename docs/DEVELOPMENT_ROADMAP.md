@@ -66,3 +66,12 @@ Email provider, automatic backups to R2 with a restore drill, form-based setting
 Browser end-to-end suite, load tests against free-plan limits, OWASP ASVS checklist, UAT with ISMs.
 - Done: API tests for every phase (`backend/tests/test_phases2_11.py`); SECURITY_CHECKLIST.md (OWASP ASVS L1 self-assessment); UAT checklist extended.
 - Not done: browser end-to-end and load tests (no browser in the build environment).
+
+## One window and full admin editing (2026-12-18)
+Done:
+- Leads (home page) shows every lead in one table: stage, ISM, course, region, channel, main blocker, next activity and due, agreed next step, last call, transcript count and missing transcripts, and the learner's objections from the calls. Click a row to open a side panel with the transcripts (Open in Revenue.io per call), what the learner said, and inline stage, ISM, note and follow-up changes.
+- Upload files on the Leads page takes transcripts in any common format (txt, docx, csv, json, vtt, srt, xlsx, zip) and matches them by rc… ID; a lead report goes to the Data Control Centre mapping step.
+- Admin → Edit any record: add, edit, remove and bulk add or update (CSV, Excel, JSON) for leads, calls, transcripts, summaries, facts, tasks, promises, payments, quotes, catalog, targets, views, rules, automations, coaching notes, reviews and notifications. Remove copies the record and everything linked to it into a recycle bin first; Restore puts it all back. Lead stage and ISM edits go through the normal stage and handover rules; every change is in the audit log.
+- Menu cut to Leads, Today, Follow-ups, Team pulse, Insights, Tools, My Account and Admin. Nothing was removed; the old lead list is Tools → Bulk lead changes.
+Waiting:
+- Transcripts still come from files people download from Revenue.io. Pulling them automatically needs Revenue.io API access or a signed-in browser.

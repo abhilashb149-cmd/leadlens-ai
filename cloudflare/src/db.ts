@@ -202,3 +202,6 @@ export async function sha(...parts: unknown[]): Promise<string> {
   const data = new TextEncoder().encode(parts.map(p => String(p)).join("\x1f"));
   return [...new Uint8Array(await crypto.subtle.digest("SHA-256", data))].map(b => b.toString(16).padStart(2, "0")).join("");
 }
+
+/** Column kinds of a table (for the admin record editor). */
+export const columnsOf = (table: string): Record<string, Kind> | null => COLS[table] || null;

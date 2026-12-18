@@ -72,5 +72,5 @@ export function NavGroup({ icon, label, tip, open, onToggle, bind, children }: {
 }
 
 export const groupOf = (path: string) =>
-  ["/leads", "/followups", "/transcripts", "/call-reviews"].some((p) => path.startsWith(p)) ? "work" : ["/risk", "/reports", "/revenue", "/scorecards", "/ask"].some((p) => path.startsWith(p)) ? "insights"
+  ["/leads", "/transcripts"].some((p) => path.startsWith(p)) ? "work" : ["/command", "/risk", "/reports", "/revenue", "/scorecards", "/ask", "/call-reviews"].some((p) => path.startsWith(p)) ? "insights"
     : path.startsWith("/admin") ? "admin" : "";

@@ -1,5 +1,7 @@
 // LeadLens API on Cloudflare Pages Functions + D1. Same routes and JSON shapes as the FastAPI backend,
 // so the React frontend works unchanged.
+import { boardRoutes } from "./routes/board";
+import { recordRoutes } from "./routes/records";
 import { Db, QueryLimitError } from "./db";
 import { HttpError, Router, errorResponse, json } from "./http";
 import { coreRoutes } from "./routes/core";
@@ -32,7 +34,9 @@ export async function handleApi(req: Request, env: Env): Promise<Response> {
     iamAccountRoutes(r, db);
     iamAdminRoutes(r, db);
     coreRoutes(r, db);
+    boardRoutes(r, db);
     leadRoutes(r, db);
+    recordRoutes(r, db);
     followupRoutes(r, db);
     intelRoutes(r, db);
     importRoutes(r, db);

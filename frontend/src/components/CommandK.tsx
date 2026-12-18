@@ -7,10 +7,12 @@ import { api } from "../api";
 type Hit = { group: string; title: string; sub?: string; to: string };
 
 const PAGES: { title: string; to: string; words: string; admin?: boolean }[] = [
-  { title: "Today", to: "/", words: "home dashboard call queue stages tat" },
+  { title: "Leads (one window)", to: "/", words: "home leads board blocker next step objections transcript upload one window" },
+  { title: "Today", to: "/today", words: "dashboard call queue stages tat today" },
   { title: "Team pulse", to: "/team", words: "team kpi targets pace leaderboard why we lose going cold lead river since last upload summary print pdf jfm revenue collection" },
-  { title: "Leads", to: "/leads", words: "leads list filter stage owner country cluster" },
-  { title: "Follow-up Promises", to: "/followups", words: "follow up promises callbacks tasks overdue" },
+  { title: "Bulk lead changes", to: "/leads", words: "leads list bulk select reassign stage saved views" },
+  { title: "Edit any record", to: "/admin/records", words: "edit add remove delete create record recycle bin restore bulk upload", admin: true },
+  { title: "Follow-ups", to: "/followups", words: "follow up promises callbacks tasks overdue" },
   { title: "Call Transcripts", to: "/transcripts", words: "calls transcripts recordings missing paste" },
   { title: "Revenue at Risk", to: "/risk", words: "risk revenue at risk flags" },
   { title: "Reports", to: "/reports", words: "reports export" },

@@ -1,3 +1,4 @@
+import { toText } from "../fileText";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { api, fmt } from "../api";
@@ -13,7 +14,8 @@ function Results({ rows }: { rows: any[] }) {
 }
 
 export default function Transcripts() {
-  const q = useAsync(() => api("/transcripts/missing"));
+  const [connected, setConnected] = useState(true);
+  const q = useAsync(() => api(`/transcripts/missing${connected ? "?connected=1" : ""}`), [connected]);
   const a = useAction();
   const [paste, setPaste] = useState("");
   const [results, setResults] = useState<any[]>([]);
@@ -23,8 +25,15 @@ export default function Transcripts() {
 
   const sendFiles = (list: FileList | null) => {
     if (!list?.length) return;
-    const files = Array.from(list);
-    a.run(async () => { setResults(await sendTranscriptFiles(files, setStatus).finally(() => setStatus(""))); q.reload(); }, "Transcript files processed");
+    const raw = Array.from(list);
+    a.run(async () => {
+      const files: File[] = [];
+      for (const f of raw) {
+        if (/\.(txt|vtt|srt|csv|json|md)$/i.test(f.name)) { files.push(f); continue; }
+        const t = await toText(f.name, await f.arrayBuffer());
+        if (t.error) throw new Error(`${f.name}: ${t.error}`);
+        files.push(...t.files.map((x) => new File([x.text], x.name, { type: "text/plain" })));
+      } setResults(await sendTranscriptFiles(files, setStatus).finally(() => setStatus(""))); q.reload(); }, "Transcript files processed");
   };
   const copyLinks = () => navigator.clipboard?.writeText(items.map((i) => i.dialer_url).join("\n"));
   const openNext = (n: number) => items.slice(0, n).forEach((i) => window.open(i.dialer_url, "_blank", "noopener"));
@@ -42,7 +51,7 @@ export default function Transcripts() {
         <div className={`dropzone${drag ? " active" : ""}`} onDragOver={(e) => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)}
           onDrop={(e) => { e.preventDefault(); setDrag(false); sendFiles(e.dataTransfer.files); }}
           style={{ border: "2px dashed #9aa", borderRadius: 8, padding: 24, textAlign: "center", background: drag ? "#eef6ff" : undefined }}>
-          Drop up to 300 files (.txt, .vtt, .srt, .csv, .json) or <label style={{ textDecoration: "underline", cursor: "pointer" }}>choose files<input type="file" multiple hidden accept=".txt,.vtt,.srt,.csv,.json,.md" onChange={(e) => sendFiles(e.target.files)} /></label>
+          Drop up to 300 files (.txt, .docx, .csv, .xlsx, .json, .vtt, .srt or a .zip of them) or <label style={{ textDecoration: "underline", cursor: "pointer" }}>choose files<input type="file" multiple hidden accept=".txt,.vtt,.srt,.csv,.json,.md,.docx,.zip,.xlsx,.xls,.tsv" onChange={(e) => sendFiles(e.target.files)} /></label>
           <div className="small muted">Keep the rc… ID in each file name (Revenue.io downloads usually do), or in the first lines of the text.</div>
         </div>
       </Card>
@@ -54,7 +63,8 @@ export default function Transcripts() {
       {results.length > 0 && <Card title="Last upload"><Results rows={results} /></Card>}
       <Card title={`Calls still missing a transcript (${items.length})`}>
         <p className="row"><button className="secondary" disabled={!items.length} onClick={copyLinks}>Copy all links</button>
-          <button className="secondary" disabled={!items.length} onClick={() => openNext(10)}>Open next 10 in new tabs</button></p>
+          <button className="secondary" disabled={!items.length} onClick={() => openNext(10)}>Open next 10 in new tabs</button>
+          <label className="small"><input type="checkbox" checked={connected} onChange={(e) => setConnected(e.target.checked)} /> Connected calls only (includes ones marked not found)</label></p>
         {items.length === 0 ? <span className="muted">Every call with an rc… ID has a transcript.</span> :
           <table><thead><tr><th>Lead</th><th>Call</th><th>When</th><th>Outcome</th><th>Status</th><th></th></tr></thead>
             <tbody>{items.map((i) => <tr key={i.conversation_id}><td><Link to={`/leads/${i.lead_id}`}>{i.lead_name}</Link></td><td>{i.conversation_name}</td>

@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useLocation } from "react-router-dom";
 import { DEMO, api, download, fmt } from "../api";
 import { runImport, uploadReport } from "../importer";
 import { Badge, Card, Err, useAction, useAsync } from "../components/ui";
@@ -15,6 +16,9 @@ export default function DataControl() {
   const [file, setFile] = useState<File | null>(null);
   const [status, setStatus] = useState("");
   const a = useAction();
+  const loc = useLocation();
+  // a lead report dropped on the Leads page arrives here already uploaded
+  useEffect(() => { const b = (loc.state as any)?.batch; if (b) { setBatch(b); setMapping(b.column_mapping || {}); hist.reload(); } }, [loc.state]);
   const body = () => ({ mapping: Object.fromEntries(Object.entries(mapping).filter(([, v]) => v)), report_generated_at: reportTs ? new Date(reportTs).toISOString() : null });
 
   async function upload() {

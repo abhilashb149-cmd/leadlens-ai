@@ -121,7 +121,8 @@ export function transcriptRoutes(r: Router, db: Db) {
     const [w, a] = leadScope(user);
     const rows = await db.raw(`SELECT c.id, c.conversation_name, c.lead_id, l.name AS lead_name, c.occurred_at, c.outcome, c.duration_seconds,
       c.transcript_status FROM conversations c JOIN leads l ON l.id = c.lead_id
-      WHERE c.transcript_status NOT IN ('AVAILABLE','NOT_FOUND') AND c.conversation_name IS NOT NULL AND ${w}
+      WHERE ${url.searchParams.get("connected") === "1" ? "c.is_connected = 1 AND c.transcript_status <> 'AVAILABLE'" : "c.transcript_status NOT IN ('AVAILABLE','NOT_FOUND')"}
+        AND c.conversation_name IS NOT NULL AND ${w}
       ORDER BY c.occurred_at IS NULL, c.occurred_at DESC`, ...a);
     const items: Row[] = [];
     for (const c of rows) {
