@@ -15,7 +15,7 @@ import DataControl from "./pages/DataControl";
 import { Audit, Catalog, Settings, Users } from "./pages/Admin";
 import CommandK from "./components/CommandK";
 import { Logo, useTheme } from "./components/ui";
-import { Footer, Icon, NavItem, useTip, Watermark } from "./components/chrome";
+import { Footer, Icon, NavGroup, NavItem, useTip, Watermark } from "./components/chrome";
 
 const Ctx = createContext<{ user: User | null; logout: () => void }>({ user: null, logout: () => {} });
 export const useUser = () => useContext(Ctx).user!;
@@ -61,22 +61,25 @@ export default function App() {
             <button className="iconbtn" onClick={() => setCmdk(true)} {...bind("Search", "Find any lead, ISM or page. Shortcut: Ctrl K.")}><Icon name="search" size={15} /><span className="lbl">Search <span className="kbd" style={{ background: "#1c2030" }}>Ctrl K</span></span></button>
             <button className="iconbtn" aria-label="Toggle dark mode" onClick={toggleTheme} {...bind(theme === "dark" ? "Light mode" : "Dark mode", "Switch the colour theme.")}><Icon name="theme" size={15} /><span className="lbl">{theme === "dark" ? "Light" : "Dark"}</span></button>
           </div>
-          <nav>
+          <nav key={loc.pathname.split("/")[1]}>
             <NavItem bind={bind} to="/" end icon="today" label="Today" tip="Your call queue and what needs attention today." />
             <NavItem bind={bind} to="/team" icon="team" label="Team pulse" tip="Team KPIs, targets and pace, leaderboard, why we lose and changes since the last upload." />
-            <NavItem bind={bind} to="/leads" icon="leads" label="Leads" tip="Search and filter every lead, open its timeline and update its stage." />
-            <NavItem bind={bind} to="/followups" icon="followups" label="Follow-up Promises" tip="Callbacks and promises made to learners, with due and overdue ones." />
-            <NavItem bind={bind} to="/transcripts" icon="transcripts" label="Call Transcripts" tip="Read call transcripts and add missing ones." />
-            <NavItem bind={bind} to="/risk" icon="risk" label="Revenue at Risk" tip="Leads and learners flagged as at risk, with the reason." />
-            <NavItem bind={bind} to="/reports" icon="reports" label="Reports" tip="Ready-made reports to view and export." />
-            {admin && <>
-              <div className="navhead">Admin</div>
+            <NavGroup bind={bind} icon="work" label="Leads & calls" tip="Leads, follow-up promises and call transcripts." paths={["/leads", "/followups", "/transcripts"]}>
+              <NavItem bind={bind} to="/leads" icon="leads" label="Leads" tip="Search and filter every lead, open its timeline and update its stage." />
+              <NavItem bind={bind} to="/followups" icon="followups" label="Follow-up Promises" tip="Callbacks and promises made to learners, with due and overdue ones." />
+              <NavItem bind={bind} to="/transcripts" icon="transcripts" label="Call Transcripts" tip="Read call transcripts and add missing ones." />
+            </NavGroup>
+            <NavGroup bind={bind} icon="insights" label="Insights" tip="Revenue at risk and ready-made reports." paths={["/risk", "/reports"]}>
+              <NavItem bind={bind} to="/risk" icon="risk" label="Revenue at Risk" tip="Leads and learners flagged as at risk, with the reason." />
+              <NavItem bind={bind} to="/reports" icon="reports" label="Reports" tip="Ready-made reports to view and export." />
+            </NavGroup>
+            {admin && <NavGroup bind={bind} icon="admin" label="Admin" tip="Data uploads, users, course catalog, settings and audit log." paths={["/admin"]}>
               <NavItem bind={bind} to="/admin/data" icon="data" label="Data Control Centre" tip="Upload the daily Salesforce reports and review imports." />
               <NavItem bind={bind} to="/admin/users" icon="users" label="Users" tip="Add ISMs, reset passwords and set roles." />
               <NavItem bind={bind} to="/admin/catalog" icon="catalog" label="Course Catalog" tip="Courses and SKUs used to match leads." />
               <NavItem bind={bind} to="/admin/settings" icon="settings" label="Settings & Integrations" tip="App settings, time zone and connections." />
               <NavItem bind={bind} to="/admin/audit" icon="audit" label="Audit Log" tip="Who changed what, and when." />
-            </>}
+            </NavGroup>}
           </nav>
           <button className="collapse hide-phone" onClick={() => { hideTip(); toggleMini(); }} aria-expanded={!mini}
             {...bind(mini ? "Expand menu" : "Collapse menu", mini ? "Show the full menu with labels." : "Fold the menu to icons to give the page more room.")}>
